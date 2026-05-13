@@ -1,0 +1,250 @@
+"use client";
+
+import { createContext, useContext, useState, useEffect, useRef, ReactNode } from "react";
+import { AppData, Animal, Record, ViewName } from "@/lib/types";
+import { blankData } from "@/lib/db";
+import { uid, today, animalLabel, escapeHtml, exportBackup, importBackup, csvDownload, fileToDataUrl, buildImageSignature, compareSignatures, loadData, saveData } from "@/lib/db";
+
+export interface AppContextType {
+  data: AppData;
+  view: ViewName;
+  setView: (v: ViewName) => void;
+  toast: string;
+  setToast: (t: string) => void;
+  // Helpers
+  primaryPhoto: (a: Animal) => string;
+  animalLabel: (a: Animal) => string;
+  escapeHtml: (s: string) => string;
+  // Animal CRUD
+  animalModalOpen: boolean;
+  setAnimalModalOpen: (v: boolean) => void;
+  editAnimalId: string;
+  animalCode: string; setAnimalCode: (v: string) => void;
+  animalName: string; setAnimalName: (v: string) => void;
+  animalSpecies: string; setAnimalSpecies: (v: string) => void;
+  animalBreed: string; setAnimalBreed: (v: string) => void;
+  animalSex: string; setAnimalSex: (v: string) => void;
+  animalDob: string; setAnimalDob: (v: string) => void;
+  animalTag: string; setAnimalTag: (v: string) => void;
+  animalLocation: string; setAnimalLocation: (v: string) => void;
+  animalMarkings: string; setAnimalMarkings: (v: string) => void;
+  tempPhotos: Animal["photos"]; setTempPhotos: (v: Animal["photos"]) => void;
+  photoInputRef: React.RefObject<HTMLInputElement | null>;
+  lookupFileRef: React.RefObject<HTMLInputElement | null>;
+  resetAnimalForm: () => void;
+  openEditAnimal: (id: string) => void;
+  saveAnimal: () => void;
+  deleteAnimal: (id: string) => void;
+  handlePhotoUpload: (files: FileList | null) => Promise<void>;
+  // Record CRUD
+  recordModalOpen: boolean;
+  setRecordModalOpen: (v: boolean) => void;
+  recordAnimalId: string; setRecordAnimalId: (v: string) => void;
+  recordType: string; setRecordType: (v: string) => void;
+  recordDate: string; setRecordDate: (v: string) => void;
+  recordFollowUp: string; setRecordFollowUp: (v: string) => void;
+  recordDetails: string; setRecordDetails: (v: string) => void;
+  openRecordModal: (aId?: string) => void;
+  saveRecord: () => void;
+  deleteRecord: (id: string) => void;
+  // Profile modal
+  profileModalOpen: boolean;
+  setProfileModalOpen: (v: boolean) => void;
+  selectedAnimalId: string | null;
+  setSelectedAnimalId: (v: string | null) => void;
+  profileTab: string;
+  setProfileTab: (v: string) => void;
+  selectedAnimal: Animal | undefined;
+  // Lookup
+  lookupPreview: string;
+  matchResults: { animal: Animal; score: number }[];
+  handleLookup: (file: File) => Promise<void>;
+  // Document
+  documentTitle: string; setDocumentTitle: (v: string) => void;
+  documentType: string; setDocumentType: (v: string) => void;
+  documentAnimalId: string; setDocumentAnimalId: (v: string) => void;
+  documentNotes: string; setDocumentNotes: (v: string) => void;
+  docFileRef: React.RefObject<HTMLInputElement | null>;
+  saveDocument: () => Promise<void>;
+  deleteDocument: (id: string) => void;
+  // Location
+  locationName: string; setLocationName: (v: string) => void;
+  locationType: string; setLocationType: (v: string) => void;
+  locationLat: string; setLocationLat: (v: string) => void;
+  locationLng: string; setLocationLng: (v: string) => void;
+  locationNotes: string; setLocationNotes: (v: string) => void;
+  saveLocation: () => void;
+  deleteLocation: (id: string) => void;
+  // Owner
+  ownerName: string; setOwnerName: (v: string) => void;
+  farmName: string; setFarmName: (v: string) => void;
+  ownerPhone: string; setOwnerPhone: (v: string) => void;
+  ownerEmail: string; setOwnerEmail: (v: string) => void;
+  farmAddress: string; setFarmAddress: (v: string) => void;
+  farmType: string; setFarmType: (v: string) => void;
+  vetInfo: string; setVetInfo: (v: string) => void;
+  farmNotes: string; setFarmNotes: (v: string) => void;
+  saveOwner: () => void;
+  // Settings
+  newPin: string; setNewPin: (v: string) => void;
+  confirmPin: string; setConfirmPin: (v: string) => void;
+  savePin: () => void;
+  seedDemo: () => void;
+  clearData: () => void;
+  handleImportBackup: () => Promise<void>;
+  importFileRef: React.RefObject<HTMLInputElement | null>;
+  // Herd search
+  herdSearch: string; setHerdSearch: (v: string) => void;
+  speciesFilter: string; setSpeciesFilter: (v: string) => void;
+  filteredAnimals: Animal[];
+  // Record search
+  recordSearch: string; setRecordSearch: (v: string) => void;
+  recordTypeFilter: string; setRecordTypeFilter: (v: string) => void;
+  filteredRecords: Record[];
+  // Stats
+  photoCount: number;
+  dueSoon: number;
+  // Lock
+  locked: boolean;
+  setLocked: (v: boolean) => void;
+  pinInput: string; setPinInput: (v: string) => void;
+  pinError: boolean;
+  loading: boolean;
+  setPinError: (v: boolean) => void;
+}
+
+const AppContext = createContext<AppContextType | null>(null);
+
+export function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error("useApp must be used within AppProvider");
+  return ctx;
+}
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [data, setData] = useState<AppData>(blankData);
+  const [loading, setLoading] = useState(true);
+  const [view, setView] = useState<ViewName>("dashboard");
+  const [toast, setToast] = useState("");
+  const [locked, setLocked] = useState(false);
+  const [pinInput, setPinInput] = useState("");
+  const [pinError, setPinError] = useState(false);
+
+  const [animalModalOpen, setAnimalModalOpen] = useState(false);
+  const [editAnimalId, setEditAnimalId] = useState("");
+  const [animalCode, setAnimalCode] = useState("");
+  const [animalName, setAnimalName] = useState("");
+  const [animalSpecies, setAnimalSpecies] = useState("Cattle");
+  const [animalBreed, setAnimalBreed] = useState("");
+  const [animalSex, setAnimalSex] = useState("");
+  const [animalDob, setAnimalDob] = useState("");
+  const [animalTag, setAnimalTag] = useState("");
+  const [animalLocation, setAnimalLocation] = useState("");
+  const [animalMarkings, setAnimalMarkings] = useState("");
+  const [tempPhotos, setTempPhotos] = useState<Animal["photos"]>([]);
+
+  const [recordModalOpen, setRecordModalOpen] = useState(false);
+  const [recordAnimalId, setRecordAnimalId] = useState("");
+  const [recordType, setRecordType] = useState("Health");
+  const [recordDate, setRecordDate] = useState(today());
+  const [recordFollowUp, setRecordFollowUp] = useState("");
+  const [recordDetails, setRecordDetails] = useState("");
+
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [selectedAnimalId, setSelectedAnimalId] = useState<string | null>(null);
+  const [profileTab, setProfileTab] = useState("overview");
+
+  const [lookupPreview, setLookupPreview] = useState("");
+  const [matchResults, setMatchResults] = useState<{ animal: Animal; score: number }[]>([]);
+
+  const [herdSearch, setHerdSearch] = useState("");
+  const [speciesFilter, setSpeciesFilter] = useState("");
+  const [recordSearch, setRecordSearch] = useState("");
+  const [recordTypeFilter, setRecordTypeFilter] = useState("");
+
+  const [ownerName, setOwnerName] = useState("");
+  const [farmName, setFarmName] = useState("");
+  const [ownerPhone, setOwnerPhone] = useState("");
+  const [ownerEmail, setOwnerEmail] = useState("");
+  const [farmAddress, setFarmAddress] = useState("");
+  const [farmType, setFarmType] = useState("");
+  const [vetInfo, setVetInfo] = useState("");
+  const [farmNotes, setFarmNotes] = useState("");
+
+  const [documentTitle, setDocumentTitle] = useState("");
+  const [documentType, setDocumentType] = useState("Vet / Health");
+  const [documentAnimalId, setDocumentAnimalId] = useState("");
+  const [documentNotes, setDocumentNotes] = useState("");
+
+  const [locationName, setLocationName] = useState("");
+  const [locationType, setLocationType] = useState("Pasture");
+  const [locationLat, setLocationLat] = useState("");
+  const [locationLng, setLocationLng] = useState("");
+  const [locationNotes, setLocationNotes] = useState("");
+
+  const [newPin, setNewPin] = useState("");
+  const [confirmPin, setConfirmPin] = useState("");
+
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const lookupFileRef = useRef<HTMLInputElement>(null);
+  const docFileRef = useRef<HTMLInputElement>(null);
+  const importFileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { loadData().then(d => { setData(d); setLoading(false); if (d.security?.pin) setLocked(true); }); }, []);
+  useEffect(() => { const p = data.profile; setOwnerName(p.ownerName||""); setFarmName(p.farmName||""); setOwnerPhone(p.ownerPhone||""); setOwnerEmail(p.ownerEmail||""); setFarmAddress(p.farmAddress||""); setFarmType(p.farmType||""); setVetInfo(p.vetInfo||""); setFarmNotes(p.farmNotes||""); }, [data.profile]);
+
+  const save = (nd: AppData, msg?: string) => {
+    setData(nd);
+    saveData(nd).then(() => { if (msg) { setToast(msg); setTimeout(() => setToast(""), 2500); } });
+  };
+
+  const primaryPhoto = (a: Animal) => a.photos?.[0]?.src || "";
+  const photoCount = data.animals.reduce((n, a) => n + (a.photos?.length || 0), 0);
+  const dueSoon = data.records.filter(r => { if (!r.followUp) return false; const diff = (new Date(r.followUp).getTime() - new Date(today()).getTime()) / 86400000; return diff >= 0 && diff <= 14; }).length;
+  const filteredAnimals = data.animals.filter(a => { const hay = [a.code, a.name, a.species, a.breed, a.sex, a.dob, a.tag, a.location, a.markings].join(" ").toLowerCase(); return (!herdSearch || hay.includes(herdSearch.toLowerCase())) && (!speciesFilter || a.species === speciesFilter); });
+  const filteredRecords = data.records.slice().reverse().filter(r => { const a = data.animals.find(x => x.id === r.animalId); const hay = [r.type, r.date, r.followUp, r.details, a ? animalLabel(a) : ""].join(" ").toLowerCase(); return (!recordSearch || hay.includes(recordSearch.toLowerCase())) && (!recordTypeFilter || r.type === recordTypeFilter); });
+  const selectedAnimal = data.animals.find(a => a.id === selectedAnimalId);
+
+  const resetAnimalForm = () => { setEditAnimalId(""); setAnimalCode(""); setAnimalName(""); setAnimalSpecies("Cattle"); setAnimalBreed(""); setAnimalSex(""); setAnimalDob(""); setAnimalTag(""); setAnimalLocation(""); setAnimalMarkings(""); setTempPhotos([]); };
+  const openEditAnimal = (id: string) => { const a = data.animals.find(x => x.id === id); if (!a) return; setEditAnimalId(a.id); setAnimalCode(a.code); setAnimalName(a.name); setAnimalSpecies(a.species); setAnimalBreed(a.breed); setAnimalSex(a.sex); setAnimalDob(a.dob); setAnimalTag(a.tag); setAnimalLocation(a.location); setAnimalMarkings(a.markings); setTempPhotos(a.photos ? structuredClone(a.photos) : []); setAnimalModalOpen(true); };
+  const saveAnimal = () => { const id = editAnimalId || uid(); const existing = data.animals.find(a => a.id === id); const animal: Animal = { id, code: animalCode, name: animalName, species: animalSpecies, breed: animalBreed, sex: animalSex, dob: animalDob, tag: animalTag, location: animalLocation, markings: animalMarkings, photos: tempPhotos, createdAt: existing?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() }; const animals = existing ? data.animals.map(a => a.id === id ? animal : a) : [...data.animals, animal]; save({ ...data, animals }, "Animal saved"); resetAnimalForm(); setAnimalModalOpen(false); };
+  const deleteAnimal = (id: string) => { if (!confirm("Delete this animal and its records?")) return; save({ ...data, animals: data.animals.filter(a => a.id !== id), records: data.records.filter(r => r.animalId !== id) }, "Animal deleted"); };
+  const handlePhotoUpload = async (files: FileList | null) => { if (!files) return; const np = [...tempPhotos]; for (const file of Array.from(files)) { const src = await fileToDataUrl(file); const signature = await buildImageSignature(src).catch(() => null); np.push({ id: uid(), src, angle: "Reference", signature, createdAt: new Date().toISOString() }); } setTempPhotos(np); };
+
+  const openRecordModal = (aId?: string) => { if (!data.animals.length) { alert("Add an animal first."); return; } setRecordAnimalId(aId || data.animals[0].id); setRecordType("Health"); setRecordDate(today()); setRecordFollowUp(""); setRecordDetails(""); setRecordModalOpen(true); };
+  const saveRecord = () => { save({ ...data, records: [...data.records, { id: uid(), animalId: recordAnimalId, type: recordType, date: recordDate, followUp: recordFollowUp, details: recordDetails, createdAt: new Date().toISOString() }] }, "Record saved"); setRecordModalOpen(false); };
+  const deleteRecord = (id: string) => { if (!confirm("Delete this record?")) return; save({ ...data, records: data.records.filter(r => r.id !== id) }, "Record deleted"); };
+
+  const handleLookup = async (file: File) => { const src = await fileToDataUrl(file); setLookupPreview(src); setMatchResults([]); const sig = await buildImageSignature(src).catch(() => null); if (!sig) return; const matches = data.animals.map(a => { const scores = (a.photos || []).map(p => compareSignatures(sig, p.signature)); const best = scores.length ? Math.max(...scores) : 0; return { animal: a, score: best }; }).filter(m => m.score > 0).sort((a, b) => b.score - a.score).slice(0, 3); setMatchResults(matches); };
+
+  const handleImportBackup = async () => { const file = importFileRef.current?.files?.[0]; if (!file) { alert("Choose a backup file first."); return; } const result = await importBackup(file); if (result) { save(result, "Backup imported"); setLocked(false); } };
+  const saveDocument = async () => { const file = docFileRef.current?.files?.[0]; if (!file) { alert("Choose a file."); return; } if (!documentTitle.trim()) { alert("Enter a title."); return; } const src = await fileToDataUrl(file); save({ ...data, documents: [...data.documents, { id: uid(), title: documentTitle, type: documentType, animalId: documentAnimalId, fileName: file.name, mimeType: file.type || "application/octet-stream", src, notes: documentNotes, createdAt: new Date().toISOString() }] }, "Document saved"); setDocumentTitle(""); setDocumentType("Vet / Health"); setDocumentAnimalId(""); setDocumentNotes(""); };
+  const deleteDocument = (id: string) => { if (!confirm("Delete this document?")) return; save({ ...data, documents: data.documents.filter(d => d.id !== id) }, "Document deleted"); };
+
+  const saveLocation = () => { if (!locationName.trim()) { alert("Enter a location name."); return; } save({ ...data, locations: [...data.locations, { id: uid(), name: locationName, type: locationType, lat: locationLat, lng: locationLng, notes: locationNotes, createdAt: new Date().toISOString() }] }, "Location saved"); setLocationName(""); setLocationType("Pasture"); setLocationLat(""); setLocationLng(""); setLocationNotes(""); };
+  const deleteLocation = (id: string) => { if (!confirm("Delete this location?")) return; save({ ...data, locations: data.locations.filter(l => l.id !== id) }, "Location deleted"); };
+
+  const saveOwner = () => { save({ ...data, profile: { ownerName, farmName, ownerPhone, ownerEmail, farmAddress, farmType, vetInfo, farmNotes, updatedAt: new Date().toISOString() } }, "Owner/Farm info saved"); };
+  const savePin = () => { if (!newPin || newPin.length < 4) { alert("Use at least 4 characters."); return; } if (newPin !== confirmPin) { alert("PIN confirmation does not match."); return; } save({ ...data, security: { pin: newPin } }, "PIN saved"); setNewPin(""); setConfirmPin(""); };
+  const seedDemo = () => { if (!confirm("Load demo herd data?")) return; const cowId = uid(), horseId = uid(); save({ ...data, animals: [...data.animals, { id: cowId, code: "Cow #17", name: "Maple", species: "Cattle", breed: "Angus Cross", sex: "Female", dob: "2023-04-15", tag: "RFID-0017", location: "North Pasture", markings: "Black cow with small white forehead mark. Yellow left ear tag.", photos: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }, { id: horseId, code: "H-024", name: "Daisy", species: "Horse", breed: "Quarter Horse", sex: "Mare", dob: "2018", tag: "Microchip-7781", location: "Barn 2", markings: "Chestnut mare with white blaze and two rear socks.", photos: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }], records: [...data.records, { id: uid(), animalId: cowId, type: "Health", date: today(), followUp: "", details: "Routine health check. No issues noted.", createdAt: new Date().toISOString() }, { id: uid(), animalId: horseId, type: "Weight", date: today(), followUp: "", details: "Estimated 1,050 lb by tape. Good body condition.", createdAt: new Date().toISOString() }], profile: { ownerName: "Demo Owner", farmName: "HerdLook Demo Farm", ownerPhone: "(555) 010-1234", ownerEmail: "owner@example.com", farmAddress: "100 Pasture Road, Demo, NC", farmType: "Cattle and horses", vetInfo: "Demo Veterinary Clinic", farmNotes: "Sample data for testing only." }, locations: [...data.locations, { id: uid(), name: "North Pasture", type: "Pasture", lat: "", lng: "", notes: "Primary cattle pasture.", createdAt: new Date().toISOString() }, { id: uid(), name: "Barn 2", type: "Barn", lat: "", lng: "", notes: "Horse stalls.", createdAt: new Date().toISOString() }] }, "Demo data loaded"); };
+  const clearData = () => { if (!confirm("Clear all HerdLook data?")) return; save({ ...blankData, security: { pin: "" } }, "All data cleared"); setLocked(false); };
+
+  const ctx: AppContextType = {
+    data, view, setView, toast, setToast,
+    primaryPhoto, animalLabel, escapeHtml,
+    animalModalOpen, setAnimalModalOpen, editAnimalId, animalCode, setAnimalCode, animalName, setAnimalName, animalSpecies, setAnimalSpecies, animalBreed, setAnimalBreed, animalSex, setAnimalSex, animalDob, setAnimalDob, animalTag, setAnimalTag, animalLocation, setAnimalLocation, animalMarkings, setAnimalMarkings, tempPhotos, setTempPhotos, photoInputRef, lookupFileRef, resetAnimalForm, openEditAnimal, saveAnimal, deleteAnimal, handlePhotoUpload,
+    recordModalOpen, setRecordModalOpen, recordAnimalId, setRecordAnimalId, recordType, setRecordType, recordDate, setRecordDate, recordFollowUp, setRecordFollowUp, recordDetails, setRecordDetails, openRecordModal, saveRecord, deleteRecord,
+    profileModalOpen, setProfileModalOpen, selectedAnimalId, setSelectedAnimalId, profileTab, setProfileTab, selectedAnimal,
+    lookupPreview, matchResults, handleLookup,
+    documentTitle, setDocumentTitle, documentType, setDocumentType, documentAnimalId, setDocumentAnimalId, documentNotes, setDocumentNotes, docFileRef, saveDocument, deleteDocument,
+    locationName, setLocationName, locationType, setLocationType, locationLat, setLocationLat, locationLng, setLocationLng, locationNotes, setLocationNotes, saveLocation, deleteLocation,
+    ownerName, setOwnerName, farmName, setFarmName, ownerPhone, setOwnerPhone, ownerEmail, setOwnerEmail, farmAddress, setFarmAddress, farmType, setFarmType, vetInfo, setVetInfo, farmNotes, setFarmNotes, saveOwner,
+    newPin, setNewPin, confirmPin, setConfirmPin, savePin, seedDemo, clearData, handleImportBackup, importFileRef,
+    herdSearch, setHerdSearch, speciesFilter, setSpeciesFilter, filteredAnimals,
+    recordSearch, setRecordSearch, recordTypeFilter, setRecordTypeFilter, filteredRecords,
+    photoCount, dueSoon,
+    locked, setLocked, pinInput, setPinInput, pinError, setPinError, loading,
+  };
+
+  return <AppContext.Provider value={ctx}>{children}</AppContext.Provider>;
+}
