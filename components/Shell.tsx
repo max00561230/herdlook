@@ -3,13 +3,9 @@
 import { useState, useEffect } from "react";
 import { AppData, ViewName } from "@/lib/types";
 
-export default function Shell({ view, setView, children }: {
-  view: ViewName;
-  setView: (v: ViewName) => void;
-  children: React.ReactNode;
-}) {
-  const [mobileNav, setMobileNav] = useState(false);
-  const navItems: [ViewName, string][] = [
+const APP_VERSION = "HLv1.2";
+
+const navItems: [ViewName, string][] = [
     ["dashboard", "🏠 Dashboard"],
     ["herd", "🐂 Herd"],
     ["lookup", "📷 Camera Lookup"],
@@ -22,6 +18,13 @@ export default function Shell({ view, setView, children }: {
     ["reports", "📄 Reports"],
     ["settings", "⚙️ Settings"],
   ];
+
+export default function Shell({ view, setView, children }: {
+  view: ViewName;
+  setView: (v: ViewName) => void;
+  children: React.ReactNode;
+}) {
+  const [mobileNav, setMobileNav] = useState(false);
 
   const titles: Record<string, [string, string]> = {
     dashboard: ["Dashboard", "Manage animal profiles, photos, camera lookup, and herd records."],
@@ -44,7 +47,7 @@ export default function Shell({ view, setView, children }: {
       {/* Mobile header */}
       <div className="mobile-header">
         <button className="mobile-menu-btn" onClick={() => setMobileNav(!mobileNav)}>☰</button>
-        <span className="brand-text">HerdLook</span>
+        <span className="brand-text">HerdLook <small style={{opacity:.6}}>{APP_VERSION}</small></span>
       </div>
 
       <aside className={mobileNav ? "open" : ""}>
@@ -52,7 +55,7 @@ export default function Shell({ view, setView, children }: {
           <div className="brand-mark">🐄</div>
           <div>
             <h1>HerdLook</h1>
-            <p>Camera-assisted herd records</p>
+            <p>Camera-assisted herd records <small style={{opacity:.6}}>{APP_VERSION}</small></p>
           </div>
         </div>
 
@@ -81,7 +84,7 @@ export default function Shell({ view, setView, children }: {
           </div>
         </header>
         {children}
-        <p className="footer-note">HerdLook — camera-assisted animal recognition and herd management.</p>
+        <p className="footer-note">HerdLook {APP_VERSION} — camera-assisted animal recognition and herd management.</p>
       </main>
     </div>
   );
