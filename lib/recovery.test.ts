@@ -39,6 +39,35 @@ test("parses a packaged .herdlook JSON manifest with object files", () => {
   }
 });
 
+test("parses the real HerdLook package layout with separate collection files", () => {
+  const animals = Array.from({ length: 70 }, (_, index) => ({
+    id: `animal-${index + 1}`,
+    photos: Array.from({ length: index < 8 ? 3 : 2 }, (_, photoIndex) => ({ id: `photo-${index + 1}-${photoIndex + 1}` })),
+  }));
+  const records = Array.from({ length: 44 }, (_, index) => ({ id: `record-${index + 1}`, animalId: animals[index % animals.length].id }));
+  const result = parseBackupText(JSON.stringify({
+    manifest: { format: "herdlook", formatVersion: 1, backupType: "full", appVersion: "HLv1.11" },
+    files: {
+      "animals.json": JSON.stringify(animals),
+      "records.json": JSON.stringify(records),
+      "locations.json": JSON.stringify([]),
+      "settings.json": JSON.stringify({}),
+      "documents.json": JSON.stringify([]),
+      photos: JSON.stringify([]),
+    },
+  }));
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.format, "packaged-herdlook");
+    assert.equal(result.version, "1");
+    assert.equal(countData(result.data).animals, 70);
+    assert.equal(countData(result.data).records, 44);
+    assert.equal(countData(result.data).photos, 148);
+    assert.equal(countData(result.data).locations, 0);
+    assert.equal(countData(result.data).documents, 0);
+  }
+});
+
 test("parses a merged-style package with file entries and nested payload", () => {
   const result = parseBackupText(JSON.stringify({
     manifest: { version: "1.11", kind: "merged" },

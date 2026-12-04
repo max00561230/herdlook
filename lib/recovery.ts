@@ -63,14 +63,19 @@ function parseMaybeJson(value: unknown): unknown {
   try { return JSON.parse(value); } catch { return null; }
 }
 
-function packageCandidates(root: Record<string, unknown>): unknown[] {
+interface PackageFile {
+  name: string;
+  value: unknown;
+}
+
+function packageFiles(root: Record<string, unknown>): PackageFile[] {
   const files = root.files;
-  const candidates: unknown[] = [];
+  const entries: PackageFile[] = [];
   if (isObject(files)) {
     for (const [name, value] of Object.entries(files)) {
-      const parsed = parseMaybeJson(isObject(value) && "content" in value ? value.content : value);
-      if (parsed !== null) candidates.push(parsed);
-      if (/data|animal|record|backup|herdlook/i.test(name)) candidates.unshift(parsed);
+      const raw = isObject(value) && "content" in value ? value.content : value;
+      const parsed = parseMaybeJson(raw);
+      if (parsed !== null) entries.push({ name, value: parsed });
     }
   } else if (Array.isArray(files)) {
     for (const entry of files) {
@@ -78,11 +83,46 @@ function packageCandidates(root: Record<string, unknown>): unknown[] {
       const name = String(entry.path ?? entry.name ?? entry.fileName ?? "");
       const raw = entry.content ?? entry.data ?? entry.payload ?? entry.value;
       const parsed = parseMaybeJson(raw);
-      if (parsed !== null) candidates.push(parsed);
-      if (/data|animal|record|backup|herdlook/i.test(name)) candidates.unshift(parsed);
+      if (parsed !== null) entries.push({ name, value: parsed });
     }
   }
-  if (isObject(root.manifest)) candidates.push(root.manifest);
+  return entries;
+}
+
+function packageCandidates(root: Record<string, unknown>): unknown[] {
+  const files = packageFiles(root);
+  const candidates: unknown[] = files.map(file => file.value);
+  const byName = (pattern: RegExp): unknown | null => files.find(file => pattern.test(file.name))?.value ?? null;
+  const animalsFile = byName(/(^|\/)(animals?|animal-profiles?)\.json$/i);
+  const recordsFile = byName(/(^|\/)(records?|animal-records?)\.json$/i);
+
+  // HerdLook full/merged backups keep the collections in separate files. Older
+  // package variants keep one combined data file, so both paths remain valid.
+  const animals = Array.isArray(animalsFile)
+    ? animalsFile
+    : isObject(animalsFile) && Array.isArray(animalsFile.animals) ? animalsFile.animals : null;
+  const records = Array.isArray(recordsFile)
+    ? recordsFile
+    : isObject(recordsFile) && Array.isArray(recordsFile.records) ? recordsFile.records : null;
+  if (animals && records) {
+    const combined: Record<string, unknown> = { animals, records };
+    const auxiliaryFiles: Array<[string, RegExp]> = [
+      ["documents", /(^|\/)(documents?|docs?)\.json$/i],
+      ["locations", /(^|\/)(locations?|places?)\.json$/i],
+      ["profile", /(^|\/)(settings?|profile)\.json$/i],
+      ["recordCategories", /(^|\/)(record-categories|categories)\.json$/i],
+      ["groupRecords", /(^|\/)(group-records?|groups?)\.json$/i],
+    ];
+    for (const [key, pattern] of auxiliaryFiles) {
+      const value = byName(pattern);
+      if (value === null) continue;
+      const unwrapped = unwrapData(value);
+      const candidate = isObject(unwrapped) && key in unwrapped ? unwrapped[key] : value;
+      if (key === "profile") combined[key] = candidate;
+      else if (Array.isArray(candidate)) combined[key] = candidate;
+    }
+    candidates.unshift(combined);
+  }
   return candidates;
 }
 
@@ -97,7 +137,8 @@ export function parseBackupText(text: string): BackupParseResult {
     return { ok: false, format: "unknown", version: "unknown", reason: "The backup root must be an object." };
   }
 
-  const version = String(parsed.version ?? (isObject(parsed.manifest) ? parsed.manifest.version : "unknown") ?? "unknown");
+  const manifest = isObject(parsed.manifest) ? parsed.manifest : null;
+  const version = String(parsed.version ?? manifest?.version ?? manifest?.formatVersion ?? manifest?.appVersion ?? "unknown");
   const direct = normalizeAppData(parsed);
   if (direct) return { ok: true, format: "plain-json", version, data: direct };
 
