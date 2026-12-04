@@ -1,6 +1,6 @@
 {
   "app": "HerdLook",
-  "version": "HLv1.12.1",
-  "build": "JRT-HL-20261203-V1-12-1-SIDEBAR-RESTORE",
+  "version": "HLv1.12.2",
+  "build": "JRT-HL-20261203-V1-12-2-SIDEBAR-LAYOUT-FIX",
   "feature": "Record Quick Lookup"
 }

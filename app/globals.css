@@ -173,6 +173,12 @@ button {
   grid-template-columns: 290px minmax(0, 1fr);
 }
 
+/* The mobile header is a fixed overlay on small screens.  It must not
+   become a third grid item and displace the desktop sidebar. */
+.mobile-header {
+  display: none;
+}
+
 aside {
   position: sticky;
   top: 0;
@@ -955,6 +961,23 @@ textarea {
 @media (max-width: 1050px) {
   .app {
     grid-template-columns: 1fr;
+  }
+
+  .mobile-header {
+    display: flex;
+    position: fixed;
+    inset: 0 0 auto;
+    height: 64px;
+    z-index: 35;
+    align-items: center;
+    padding: 0 16px 0 68px;
+    background: var(--brand);
+    color: white;
+  }
+
+  .brand-text {
+    font-weight: 700;
+    letter-spacing: -0.02em;
   }
 
   aside {
