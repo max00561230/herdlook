@@ -8,7 +8,7 @@ const record = { id: "r1", animalId: "a1" };
 test("normalizes plain legacy JSON and preserves related collections", () => {
   const result = parseBackupText(JSON.stringify({
     app: "HerdLook", version: "1.11", animals: [animal], records: [record],
-    documents: [{ id: "d1" }], locations: [{ id: "l1" }], recordCategories: [{ id: "custom", name: "Hoof Trim" }],
+    documents: [{ id: "d1" }], locations: [{ id: "l1" }], recordCategories: [{ id: "custom", name: "Hoof Trim" }], groupRecords: [{ id: "g1" }],
   }));
   assert.equal(result.ok, true);
   if (result.ok) {
@@ -16,7 +16,13 @@ test("normalizes plain legacy JSON and preserves related collections", () => {
     assert.equal(countData(result.data).animals, 1);
     assert.equal(countData(result.data).photos, 2);
     assert.equal(countData(result.data).customCategories, 1);
+    assert.equal(countData(result.data).groupRecords, 1);
   }
+});
+
+test("protects current data even when a legacy source exists", () => {
+  const legacy = { source: "localStorage:herdlook_beta_v1", data: normalizeAppData({ animals: [animal], records: [record] }) };
+  assert.equal(selectLegacyRecovery(normalizeAppData({ animals: [animal], records: [] }), [legacy]), null);
 });
 
 test("parses a packaged .herdlook JSON manifest with object files", () => {

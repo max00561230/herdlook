@@ -1,6 +1,7 @@
 "use client";
 
 import { useApp } from "./AppContext";
+import { APP_VERSION } from "@/lib/version";
 
 export default function SettingsView() {
   const {
@@ -13,22 +14,22 @@ export default function SettingsView() {
     recoverySources,
     recoverLegacyHerd,
   } = useApp();
-  const showRecovery = recoverySources.some(source => source.counts.animals || source.counts.records);
-
   return (
     <>
-      {showRecovery && (
-        <div className="card notice">
-          <h3 style={{ marginTop: 0 }}>Legacy Herd Recovery</h3>
-          <p>Older HerdLook data was found. Recovery copies it into the current store and leaves the original source untouched.</p>
-          {recoverySources.filter(source => source.counts.animals || source.counts.records).map(source => (
+      <div className="card notice">
+          <h3 style={{ marginTop: 0 }}>Legacy Herd Recovery (read-only discovery)</h3>
+          <p>HerdLook checks older local storage without changing it. Recovery is offered only when the current herd is empty.</p>
+          <p><strong>Current data:</strong> {data.animals.length} animals, {data.records.length} records, {data.animals.reduce((n, a) => n + (a.photos?.length || 0), 0)} photos</p>
+          {recoverySources.map(source => (
             <p key={source.source}>
-              <strong>{source.source}</strong>: {source.counts.animals} animals, {source.counts.records} records, {source.counts.photos} photos
+              <strong>{source.source}</strong>: {source.counts.animals} animals, {source.counts.records} records, {source.counts.photos} photos — {source.counts.animals || source.counts.records ? "Recovery available" : "No herd data found"}
             </p>
           ))}
-          <button className="btn primary" onClick={recoverLegacyHerd}>Recover Legacy Herd</button>
-        </div>
-      )}
+          {recoverySources.some(source => source.counts.animals || source.counts.records) && !data.animals.length && !data.records.length && (
+            <button className="btn primary" onClick={recoverLegacyHerd}>Recover Legacy Herd</button>
+          )}
+          {data.animals.length || data.records.length ? <p><strong>Automatic legacy recovery is disabled because current herd data exists.</strong></p> : null}
+      </div>
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Demo Data</h3>
         <p className="muted">
@@ -91,7 +92,7 @@ export default function SettingsView() {
       <div className="card">
         <h3>About HerdLook</h3>
         <div className="grid two">
-          <div><small className="muted">Version</small><p>1.0.0</p></div>
+          <div><small className="muted">Version</small><p>{APP_VERSION}</p></div>
           <div><small className="muted">Storage</small><p>IndexedDB (local only)</p></div>
           <div><small className="muted">Animals</small><p>{data.animals.length}</p></div>
           <div><small className="muted">Records</small><p>{data.records.length}</p></div>

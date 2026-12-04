@@ -50,6 +50,11 @@ export function normalizeAppData(value: unknown): AppData | null {
     recordCategories: Array.isArray(source.recordCategories)
       ? source.recordCategories as AppData["recordCategories"]
       : [],
+    groupRecords: Array.isArray(source.groupRecords)
+      ? source.groupRecords
+      : Array.isArray(source.groupRecord)
+        ? source.groupRecord
+        : [],
   };
 }
 
@@ -119,6 +124,7 @@ export interface DataCounts {
   documents: number;
   locations: number;
   customCategories: number;
+  groupRecords: number;
 }
 
 export function countData(data: AppData | null): DataCounts {
@@ -129,12 +135,13 @@ export function countData(data: AppData | null): DataCounts {
     documents: data?.documents.length ?? 0,
     locations: data?.locations.length ?? 0,
     customCategories: data?.recordCategories?.length ?? 0,
+    groupRecords: data?.groupRecords?.length ?? 0,
   };
 }
 
 export function hasMeaningfulData(data: AppData | null): boolean {
   const counts = countData(data);
-  return counts.animals > 0 || counts.records > 0 || counts.photos > 0 || counts.documents > 0 || counts.locations > 0;
+  return counts.animals > 0 || counts.records > 0 || counts.photos > 0 || counts.documents > 0 || counts.locations > 0 || counts.groupRecords > 0;
 }
 
 export interface RecoverySource {

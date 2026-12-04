@@ -60,7 +60,7 @@ export default function PrivacyView() {
           <input
             ref={importFileRef}
             type="file"
-            accept=".json,application/json"
+            accept=".json,.herdlook,application/json,application/octet-stream"
           />
         </div>
         <button className="btn primary" onClick={handleImportBackup}>

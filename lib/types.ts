@@ -84,6 +84,8 @@ export interface AppData {
   profile: OwnerProfile;
   security: Security;
   recordCategories?: RecordCategory[];
+  /** Preserved when supplied by older/group-record backup formats. */
+  groupRecords?: unknown[];
 }
 
 export type ViewName =

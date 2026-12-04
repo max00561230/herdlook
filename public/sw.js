@@ -1,6 +1,6 @@
 /* HerdLook Service Worker — cache-first for static, network-first for nav */
 
-const CACHE_NAME = "herdlook-v1-12-2-sidebar-output-fix";
+const CACHE_NAME = "herdlook-v1-12-3-data-recovery";
 const STATIC_CACHE = "herdlook-static-v1";
 
 const STATIC_ASSETS = [

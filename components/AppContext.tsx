@@ -5,6 +5,7 @@ import { AppData, Animal, Record, ViewName } from "@/lib/types";
 import { blankData } from "@/lib/db";
 import { uid, today, animalLabel, escapeHtml, importBackup, fileToDataUrl, buildImageSignature, compareSignatures, loadData, saveData, discoverLegacyData, LegacyDataSource } from "@/lib/db";
 import { lookupRecords, recordCategories, RecordLookupMatch } from "@/lib/recordLookup";
+import { hasMeaningfulData } from "@/lib/recovery";
 
 export interface AppContextType {
   data: AppData;
@@ -246,7 +247,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const handleLookup = async (file: File) => { const src = await fileToDataUrl(file); setLookupPreview(src); setMatchResults([]); const sig = await buildImageSignature(src).catch(() => null); if (!sig) return; const matches = data.animals.map(a => { const scores = (a.photos || []).map(p => compareSignatures(sig, p.signature)); const best = scores.length ? Math.max(...scores) : 0; return { animal: a, score: best }; }).filter(m => m.score > 0).sort((a, b) => b.score - a.score).slice(0, 3); setMatchResults(matches); };
 
-  const handleImportBackup = async () => { const file = importFileRef.current?.files?.[0]; if (!file) { alert("Choose a backup file first."); return; } const result = await importBackup(file); if (result) { save(result, "Backup imported"); setLocked(false); } };
+  const handleImportBackup = async () => {
+    const file = importFileRef.current?.files?.[0];
+    if (!file) { alert("Choose a backup file first."); return; }
+    if (hasMeaningfulData(data)) {
+      alert("Current herd data exists. Import is disabled to protect it. Export a backup first or use an empty recovery environment.");
+      return;
+    }
+    const result = await importBackup(file);
+    if (result) { save(result, "Backup imported"); setLocked(false); }
+  };
   const saveDocument = async () => { const file = docFileRef.current?.files?.[0]; if (!file) { alert("Choose a file."); return; } if (!documentTitle.trim()) { alert("Enter a title."); return; } const src = await fileToDataUrl(file); save({ ...data, documents: [...data.documents, { id: uid(), title: documentTitle, type: documentType, animalId: documentAnimalId, fileName: file.name, mimeType: file.type || "application/octet-stream", src, notes: documentNotes, createdAt: new Date().toISOString() }] }, "Document saved"); setDocumentTitle(""); setDocumentType("Vet / Health"); setDocumentAnimalId(""); setDocumentNotes(""); };
   const deleteDocument = (id: string) => { if (!confirm("Delete this document?")) return; save({ ...data, documents: data.documents.filter(d => d.id !== id) }, "Document deleted"); };
 

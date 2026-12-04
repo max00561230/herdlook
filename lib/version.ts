@@ -1,2 +1,2 @@
-export const APP_VERSION = "HLv1.12.2";
-export const BUILD_ID = "JRT-HL-20261203-V1-12-2-SIDEBAR-OUTPUT-FIX";
+export const APP_VERSION = "HLv1.12.3";
+export const BUILD_ID = "JRT-HL-20261204-V1-12-3-DATA-RECOVERY";

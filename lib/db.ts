@@ -36,6 +36,7 @@ export const blankData: AppData = {
     farmNotes: "",
   },
   security: { pin: "" },
+  groupRecords: [],
 };
 
 export async function loadData(): Promise<AppData> {
@@ -191,7 +192,24 @@ export async function importBackup(file: File): Promise<AppData | null> {
     alert(`This HerdLook backup could not be read.\nFormat: ${result.format}\nVersion: ${result.version}\nReason: ${result.reason}`);
     return null;
   }
-  if (!confirm("Import this backup? It will replace the current local HerdLook data.")) return null;
+  const counts = countData(result.data);
+  alert([
+    "HERDLOOK BACKUP RECOVERY SUMMARY",
+    `Filename: ${file.name}`,
+    `Format: ${result.format}`,
+    `Backup version: ${result.version}`,
+    "",
+    `Animals: ${counts.animals}`,
+    `Records: ${counts.records}`,
+    `Photos: ${counts.photos}`,
+    `Documents: ${counts.documents}`,
+    `Locations: ${counts.locations}`,
+    `Custom categories: ${counts.customCategories}`,
+    `Group records: ${counts.groupRecords}`,
+    "",
+    "Validation: PASS",
+  ].join("\n"));
+  if (!confirm("Import this validated backup? It will replace the current local HerdLook data.")) return null;
   return result.data;
 }
 
