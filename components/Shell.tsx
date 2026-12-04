@@ -45,11 +45,23 @@ export default function Shell({ view, setView, children }: {
     <div className="app">
       {/* Mobile header */}
       <div className="mobile-header">
-        <button className="mobile-menu-btn" onClick={() => setMobileNav(!mobileNav)}>☰</button>
+        <button
+          className={`mobile-menu-btn${mobileNav ? " open" : ""}`}
+          aria-label={mobileNav ? "Close navigation menu" : "Open navigation menu"}
+          aria-expanded={mobileNav}
+          aria-controls="herdlook-sidebar"
+          onClick={() => setMobileNav(!mobileNav)}
+        >☰</button>
         <span className="brand-text">HerdLook <small style={{opacity:.6}}>{APP_VERSION}</small></span>
       </div>
 
-      <aside className={mobileNav ? "open" : ""}>
+      <div
+        className={`mobile-overlay${mobileNav ? " open" : ""}`}
+        aria-hidden={!mobileNav}
+        onClick={() => setMobileNav(false)}
+      />
+
+      <aside id="herdlook-sidebar" className={mobileNav ? "open" : ""} aria-label="Primary navigation">
         <div className="brand">
           <div className="brand-mark">🐄</div>
           <div>
