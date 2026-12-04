@@ -8,6 +8,7 @@ const navItems: [ViewName, string][] = [
     ["dashboard", "🏠 Dashboard"],
     ["herd", "🐂 Herd"],
     ["lookup", "📷 Camera Lookup"],
+    ["photoGuide", "✅ Photo Guide"],
     ["records", "🩺 Records"],
     ["documents", "🗂️ Documents"],
     ["locations", "🗺️ Map/Locations"],
@@ -29,6 +30,7 @@ export default function Shell({ view, setView, children }: {
     dashboard: ["Dashboard", "Manage animal profiles, photos, camera lookup, and herd records."],
     herd: ["Herd", "Search, edit, and review all animal profiles."],
     lookup: ["Camera Lookup", "Take or upload a photo and confirm the suggested animal."],
+    photoGuide: ["Photo Guide", "Capture reference photos that make camera lookup more useful."],
     records: ["Records", "Health, weight, breeding, movement, notes, and sale history."],
     documents: ["Documents", "Store vet papers, receipts, registration, test results, and other files."],
     locations: ["Map/Locations", "Track pastures, barns, pens, gates, and water points."],
@@ -44,7 +46,14 @@ export default function Shell({ view, setView, children }: {
   return (
     <div className="app">
       {/* Mobile header */}
-      <div className="mobile-header">
+      <header className="mobile-header">
+        <div className="mobile-brand">
+          <div className="mobile-brand-mark">🐄</div>
+          <div>
+            <strong>HerdLook</strong>
+            <small>{APP_VERSION}</small>
+          </div>
+        </div>
         <button
           className={`mobile-menu-btn${mobileNav ? " open" : ""}`}
           aria-label={mobileNav ? "Close navigation menu" : "Open navigation menu"}
@@ -52,8 +61,7 @@ export default function Shell({ view, setView, children }: {
           aria-controls="herdlook-sidebar"
           onClick={() => setMobileNav(!mobileNav)}
         >☰</button>
-        <span className="brand-text">HerdLook <small style={{opacity:.6}}>{APP_VERSION}</small></span>
-      </div>
+      </header>
 
       <div
         className={`mobile-overlay${mobileNav ? " open" : ""}`}
@@ -75,6 +83,11 @@ export default function Shell({ view, setView, children }: {
             <button key={v} className={view === v ? "active" : ""} onClick={() => { setView(v); setMobileNav(false); }}>{label}</button>
           ))}
         </nav>
+
+        <div className="side-card">
+          <strong>Beta PWA plan</strong>
+          <p>Use this beta inside the started PWA for user reviews. Keep data local-only. Move to the full version after beta feedback.</p>
+        </div>
 
         <div className="side-card">
           <strong>Local-only beta</strong>

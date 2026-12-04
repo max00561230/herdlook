@@ -5,6 +5,7 @@ import Shell from "./Shell";
 import DashboardView from "./DashboardView";
 import HerdView from "./HerdView";
 import LookupView from "./LookupView";
+import PhotoGuideView from "./PhotoGuideView";
 import RecordsView from "./RecordsView";
 import DocumentsView from "./DocumentsView";
 import LocationsView from "./LocationsView";
@@ -56,6 +57,7 @@ function AppContent() {
     dashboard: <DashboardView />,
     herd: <HerdView />,
     lookup: <LookupView />,
+    photoGuide: <PhotoGuideView />,
     records: <RecordsView />,
     documents: <DocumentsView />,
     locations: <LocationsView />,

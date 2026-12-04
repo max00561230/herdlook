@@ -90,6 +90,7 @@ export type ViewName =
   | "dashboard"
   | "herd"
   | "lookup"
+  | "photoGuide"
   | "records"
   | "documents"
   | "locations"
