@@ -3,7 +3,7 @@
 import { createContext, useContext, useState, useEffect, useRef, ReactNode } from "react";
 import { AppData, Animal, Record, ViewName } from "@/lib/types";
 import { blankData } from "@/lib/db";
-import { uid, today, animalLabel, escapeHtml, importBackup, fileToDataUrl, buildImageSignature, compareSignatures, loadData, saveData } from "@/lib/db";
+import { uid, today, animalLabel, escapeHtml, importBackup, fileToDataUrl, buildImageSignature, compareSignatures, loadData, saveData, discoverLegacyData, LegacyDataSource } from "@/lib/db";
 import { lookupRecords, recordCategories, RecordLookupMatch } from "@/lib/recordLookup";
 
 export interface AppContextType {
@@ -120,6 +120,8 @@ export interface AppContextType {
   pinError: boolean;
   loading: boolean;
   setPinError: (v: boolean) => void;
+  recoverySources: LegacyDataSource[];
+  recoverLegacyHerd: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | null>(null);
@@ -133,6 +135,7 @@ export function useApp() {
 export function AppProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<AppData>(blankData);
   const [loading, setLoading] = useState(true);
+  const [recoverySources, setRecoverySources] = useState<LegacyDataSource[]>([]);
   const [view, setView] = useState<ViewName>("dashboard");
   const [toast, setToast] = useState("");
   const [locked, setLocked] = useState(false);
@@ -203,7 +206,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const docFileRef = useRef<HTMLInputElement>(null);
   const importFileRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { loadData().then(d => { setData(d); setLoading(false); if (d.security?.pin) setLocked(true); }); }, []);
+  useEffect(() => {
+    loadData().then(d => { setData(d); setLoading(false); if (d.security?.pin) setLocked(true); });
+    discoverLegacyData().then(setRecoverySources);
+  }, []);
   // These form fields mirror the persisted owner profile when a backup is loaded.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { const p = data.profile; setOwnerName(p.ownerName||""); setFarmName(p.farmName||""); setOwnerPhone(p.ownerPhone||""); setOwnerEmail(p.ownerEmail||""); setFarmAddress(p.farmAddress||""); setFarmType(p.farmType||""); setVetInfo(p.vetInfo||""); setFarmNotes(p.farmNotes||""); }, [data.profile]);
@@ -251,6 +257,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const savePin = () => { if (!newPin || newPin.length < 4) { alert("Use at least 4 characters."); return; } if (newPin !== confirmPin) { alert("PIN confirmation does not match."); return; } save({ ...data, security: { pin: newPin } }, "PIN saved"); setNewPin(""); setConfirmPin(""); };
   const seedDemo = () => { if (!confirm("Load demo herd data?")) return; const cowId = uid(), horseId = uid(); save({ ...data, animals: [...data.animals, { id: cowId, code: "Cow #17", name: "Maple", species: "Cattle", breed: "Angus Cross", sex: "Female", dob: "2023-04-15", tag: "RFID-0017", location: "North Pasture", markings: "Black cow with small white forehead mark. Yellow left ear tag.", photos: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }, { id: horseId, code: "H-024", name: "Daisy", species: "Horse", breed: "Quarter Horse", sex: "Mare", dob: "2018", tag: "Microchip-7781", location: "Barn 2", markings: "Chestnut mare with white blaze and two rear socks.", photos: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }], records: [...data.records, { id: uid(), animalId: cowId, type: "Health", date: today(), followUp: "", details: "Routine health check. No issues noted.", createdAt: new Date().toISOString() }, { id: uid(), animalId: horseId, type: "Weight", date: today(), followUp: "", details: "Estimated 1,050 lb by tape. Good body condition.", createdAt: new Date().toISOString() }], profile: { ownerName: "Demo Owner", farmName: "HerdLook Demo Farm", ownerPhone: "(555) 010-1234", ownerEmail: "owner@example.com", farmAddress: "100 Pasture Road, Demo, NC", farmType: "Cattle and horses", vetInfo: "Demo Veterinary Clinic", farmNotes: "Sample data for testing only." }, locations: [...data.locations, { id: uid(), name: "North Pasture", type: "Pasture", lat: "", lng: "", notes: "Primary cattle pasture.", createdAt: new Date().toISOString() }, { id: uid(), name: "Barn 2", type: "Barn", lat: "", lng: "", notes: "Horse stalls.", createdAt: new Date().toISOString() }] }, "Demo data loaded"); };
   const clearData = () => { if (!confirm("Clear all HerdLook data?")) return; save({ ...blankData, security: { pin: "" } }, "All data cleared"); setLocked(false); };
+  const recoverLegacyHerd = async () => {
+    if (data.animals.length || data.records.length) {
+      setToast("Current herd data is present; no legacy data was copied.");
+      setTimeout(() => setToast(""), 3000);
+      return;
+    }
+    const sources = await discoverLegacyData();
+    const candidate = sources.find(source => source.data && (source.data.animals.length || source.data.records.length));
+    if (!candidate?.data) {
+      setToast("No legacy HerdLook data was found.");
+      setTimeout(() => setToast(""), 3000);
+      return;
+    }
+    await saveData(candidate.data);
+    setData(candidate.data);
+    setRecoverySources(sources);
+    setToast(`Recovered ${candidate.data.animals.length} animals from ${candidate.source}.`);
+    setTimeout(() => setToast(""), 3500);
+  };
 
   const ctx: AppContextType = {
     data, view, setView, toast, setToast,
@@ -267,7 +292,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     quickLookupMode, setQuickLookupMode, recordLookupCategory, setRecordLookupCategory, recordLookupFrom, setRecordLookupFrom, recordLookupTo, setRecordLookupTo, recordLookupResults, recordLookupCategories, recordLookupError, clearRecordLookup,
     recordSearch, setRecordSearch, recordTypeFilter, setRecordTypeFilter, filteredRecords,
     photoCount, dueSoon,
-    locked, setLocked, pinInput, setPinInput, pinError, setPinError, loading,
+    locked, setLocked, pinInput, setPinInput, pinError, setPinError, loading, recoverySources, recoverLegacyHerd,
   };
 
   return <AppContext.Provider value={ctx}>{children}</AppContext.Provider>;

@@ -1,4 +1,5 @@
 import { Animal, AppData } from "./types";
+import { countData, normalizeAppData, parseBackupText, BackupParseResult, DataCounts } from "./recovery";
 
 const DB_NAME = "herdlook_db";
 const DB_VERSION = 1;
@@ -38,30 +39,13 @@ export const blankData: AppData = {
 };
 
 export async function loadData(): Promise<AppData> {
-  // Migrate from localStorage if present
-  const lsKey = "herdlook_beta_v1";
-  const lsData = localStorage.getItem(lsKey);
-  if (lsData) {
-    try {
-      const parsed = JSON.parse(lsData);
-      const migrated: AppData = {
-        animals: Array.isArray(parsed.animals) ? parsed.animals : [],
-        records: Array.isArray(parsed.records) ? parsed.records : [],
-        documents: Array.isArray(parsed.documents) ? parsed.documents : [],
-        locations: Array.isArray(parsed.locations) ? parsed.locations : [],
-        profile: parsed.profile && typeof parsed.profile === "object" ? parsed.profile : blankData.profile,
-        security: parsed.security && typeof parsed.security === "object" ? parsed.security : blankData.security,
-        recordCategories: Array.isArray(parsed.recordCategories) ? parsed.recordCategories : [],
-      };
-      // Save to IndexedDB and remove localStorage
-      await saveData(migrated);
-      localStorage.removeItem(lsKey);
-      return migrated;
-    } catch {
-      // Migration failed, continue to IndexedDB
-    }
-  }
+  const current = await readCurrentData();
+  // Startup is discovery-only. Legacy data is never copied without an explicit
+  // recovery action from Settings, so an owner can review the source first.
+  return current || { ...blankData };
+}
 
+async function readCurrentData(): Promise<AppData | null> {
   try {
     const db = await openDB();
     return new Promise((resolve, reject) => {
@@ -71,11 +55,7 @@ export async function loadData(): Promise<AppData> {
       request.onsuccess = () => {
         const data = request.result;
         db.close();
-        if (data && typeof data === "object" && Array.isArray(data.animals)) {
-          resolve(data);
-        } else {
-          resolve({ ...blankData });
-        }
+        resolve(normalizeAppData(data) || { ...blankData });
       };
       request.onerror = () => {
         db.close();
@@ -83,8 +63,70 @@ export async function loadData(): Promise<AppData> {
       };
     });
   } catch {
-    return { ...blankData };
+    return null;
   }
+}
+
+export interface LegacyDataSource {
+  source: string;
+  data: AppData | null;
+  counts: DataCounts;
+}
+
+const LEGACY_LOCAL_STORAGE_KEYS = ["herdlook_mobile_ux_beta_v1", "herdlook_beta_v1"];
+
+export async function discoverLegacyData(): Promise<LegacyDataSource[]> {
+  const sources: LegacyDataSource[] = [];
+  if (typeof localStorage !== "undefined") {
+    for (const key of LEGACY_LOCAL_STORAGE_KEYS) {
+      const raw = localStorage.getItem(key);
+      let data: AppData | null = null;
+      if (raw) {
+        try { data = normalizeAppData(JSON.parse(raw)); } catch { data = null; }
+      }
+      sources.push({ source: `localStorage:${key}`, data, counts: countData(data) });
+    }
+  }
+  const indexed = await readLegacyIndexedDB();
+  sources.push({ source: "IndexedDB:herdlook", data: indexed, counts: countData(indexed) });
+  return sources;
+}
+
+async function readLegacyIndexedDB(): Promise<AppData | null> {
+  if (typeof indexedDB === "undefined") return null;
+  return new Promise(resolve => {
+    const inspect = () => {
+      const request = indexedDB.open("herdlook");
+      request.onerror = () => resolve(null);
+      request.onsuccess = () => {
+        const db = request.result;
+        const names = Array.from(db.objectStoreNames);
+        if (!names.length) { db.close(); resolve(null); return; }
+        const tx = db.transaction(names, "readonly");
+        const values: unknown[] = [];
+        for (const name of names) {
+          const req = tx.objectStore(name).getAll();
+          req.onsuccess = () => values.push(...req.result);
+        }
+        tx.oncomplete = () => {
+          db.close();
+          const direct = values.map(normalizeAppData).find(Boolean) || null;
+          if (direct) { resolve(direct); return; }
+          const aggregate = values.find(value => typeof value === "object" && value !== null && (Array.isArray((value as Record<string, unknown>).animals) || Array.isArray((value as Record<string, unknown>).records)));
+          resolve(normalizeAppData(aggregate));
+        };
+        tx.onerror = () => { db.close(); resolve(null); };
+      };
+    };
+    // databases() lets discovery remain read-only. If the browser cannot enumerate
+    // databases, do not open a possibly missing name because open() would create it.
+    const catalog = (indexedDB as IDBFactory & { databases?: () => Promise<IDBDatabaseInfo[]> }).databases;
+    if (!catalog) { resolve(null); return; }
+    catalog.call(indexedDB).then(dbs => {
+      if (dbs.some(db => db.name === "herdlook")) inspect();
+      else resolve(null);
+    }).catch(() => resolve(null));
+  });
 }
 
 export async function saveData(data: AppData): Promise<void> {
@@ -144,36 +186,13 @@ export function exportBackup(data: AppData): void {
 
 export async function importBackup(file: File): Promise<AppData | null> {
   const text = await file.text();
-  let parsed: { data?: unknown; animals?: unknown; records?: unknown; documents?: unknown; locations?: unknown; profile?: unknown; security?: unknown; recordCategories?: unknown };
-  try {
-    parsed = JSON.parse(text) as typeof parsed;
-  } catch {
-    alert("This does not look like a valid JSON backup file.");
-    return null;
-  }
-  const data = (parsed.data && typeof parsed.data === "object" ? parsed.data : parsed) as {
-    animals?: unknown;
-    records?: unknown;
-    documents?: unknown;
-    locations?: unknown;
-    profile?: unknown;
-    security?: unknown;
-    recordCategories?: unknown;
-  };
-  if (!Array.isArray(data.animals) || !Array.isArray(data.records)) {
-    alert("This does not look like a HerdLook backup file.");
+  const result: BackupParseResult = parseBackupText(text);
+  if (!result.ok) {
+    alert(`This HerdLook backup could not be read.\nFormat: ${result.format}\nVersion: ${result.version}\nReason: ${result.reason}`);
     return null;
   }
   if (!confirm("Import this backup? It will replace the current local HerdLook data.")) return null;
-  return {
-    animals: Array.isArray(data.animals) ? data.animals : [],
-    records: Array.isArray(data.records) ? data.records : [],
-    documents: Array.isArray(data.documents) ? data.documents : [],
-    locations: Array.isArray(data.locations) ? data.locations : [],
-    profile: data.profile && typeof data.profile === "object" ? { ...blankData.profile, ...(data.profile as Partial<AppData["profile"]>) } : blankData.profile,
-    security: data.security && typeof data.security === "object" ? { ...blankData.security, ...(data.security as Partial<AppData["security"]>) } : blankData.security,
-    recordCategories: Array.isArray(data.recordCategories) ? data.recordCategories : [],
-  };
+  return result.data;
 }
 
 export function csvDownload(filename: string, rows: string[][]): void {

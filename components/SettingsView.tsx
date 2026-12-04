@@ -10,10 +10,25 @@ export default function SettingsView() {
     confirmPin, setConfirmPin,
     savePin,
     data,
+    recoverySources,
+    recoverLegacyHerd,
   } = useApp();
+  const showRecovery = recoverySources.some(source => source.counts.animals || source.counts.records);
 
   return (
     <>
+      {showRecovery && (
+        <div className="card notice">
+          <h3 style={{ marginTop: 0 }}>Legacy Herd Recovery</h3>
+          <p>Older HerdLook data was found. Recovery copies it into the current store and leaves the original source untouched.</p>
+          {recoverySources.filter(source => source.counts.animals || source.counts.records).map(source => (
+            <p key={source.source}>
+              <strong>{source.source}</strong>: {source.counts.animals} animals, {source.counts.records} records, {source.counts.photos} photos
+            </p>
+          ))}
+          <button className="btn primary" onClick={recoverLegacyHerd}>Recover Legacy Herd</button>
+        </div>
+      )}
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Demo Data</h3>
         <p className="muted">

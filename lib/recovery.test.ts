@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { countData, normalizeAppData, parseBackupText, selectLegacyRecovery } from "./recovery";
+
+const animal = { id: "a1", photos: [{ id: "p1" }, { id: "p2" }] };
+const record = { id: "r1", animalId: "a1" };
+
+test("normalizes plain legacy JSON and preserves related collections", () => {
+  const result = parseBackupText(JSON.stringify({
+    app: "HerdLook", version: "1.11", animals: [animal], records: [record],
+    documents: [{ id: "d1" }], locations: [{ id: "l1" }], recordCategories: [{ id: "custom", name: "Hoof Trim" }],
+  }));
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.format, "plain-json");
+    assert.equal(countData(result.data).animals, 1);
+    assert.equal(countData(result.data).photos, 2);
+    assert.equal(countData(result.data).customCategories, 1);
+  }
+});
+
+test("parses a packaged .herdlook JSON manifest with object files", () => {
+  const result = parseBackupText(JSON.stringify({
+    manifest: { format: "herdlook", version: "1.10.1", files: ["data.json", "photos/p1"] },
+    files: { "data.json": JSON.stringify({ animals: [animal], records: [record] }), "photos/p1": "data:image/jpeg;base64,AA==" },
+  }));
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.format, "packaged-herdlook");
+    assert.equal(result.version, "1.10.1");
+    assert.equal(result.data.animals.length, 1);
+    assert.equal(result.data.records.length, 1);
+  }
+});
+
+test("parses a merged-style package with file entries and nested payload", () => {
+  const result = parseBackupText(JSON.stringify({
+    manifest: { version: "1.11", kind: "merged" },
+    files: [
+      { path: "manifest.json", content: JSON.stringify({ version: "1.11" }) },
+      { path: "herd-data.json", content: JSON.stringify({ data: { animals: [animal], records: [record], recordCategories: [{ id: "g", name: "Group" }] } }) },
+    ],
+  }));
+  assert.equal(result.ok, true);
+  if (result.ok) assert.equal(result.data.recordCategories?.[0].id, "g");
+});
+
+test("rejects a package with a useful structured error", () => {
+  const result = parseBackupText(JSON.stringify({ manifest: { version: "9" }, files: {} }));
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.equal(result.format, "packaged-herdlook");
+    assert.match(result.reason, /manifest\/files|valid animals and records/i);
+  }
+});
+
+test("normalization never treats unrelated objects as a herd", () => {
+  assert.equal(normalizeAppData({ animals: [], records: [] })?.animals.length, 0);
+  assert.equal(normalizeAppData({ animals: "not-an-array", records: [] }), null);
+});
+
+test("selects legacy data only when the current store is empty", () => {
+  const legacy = { source: "IndexedDB:herdlook", data: normalizeAppData({ animals: [animal], records: [record] }) };
+  assert.equal(selectLegacyRecovery(normalizeAppData({ animals: [], records: [] }), [legacy])?.source, "IndexedDB:herdlook");
+  assert.equal(selectLegacyRecovery(normalizeAppData({ animals: [animal], records: [] }), [legacy]), null);
+});
