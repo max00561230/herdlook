@@ -1,4 +1,4 @@
-import { Animal, Record, Document, Location, OwnerProfile, Security, AppData } from "./types";
+import { Animal, AppData } from "./types";
 
 const DB_NAME = "herdlook_db";
 const DB_VERSION = 1;
@@ -51,6 +51,7 @@ export async function loadData(): Promise<AppData> {
         locations: Array.isArray(parsed.locations) ? parsed.locations : [],
         profile: parsed.profile && typeof parsed.profile === "object" ? parsed.profile : blankData.profile,
         security: parsed.security && typeof parsed.security === "object" ? parsed.security : blankData.security,
+        recordCategories: Array.isArray(parsed.recordCategories) ? parsed.recordCategories : [],
       };
       // Save to IndexedDB and remove localStorage
       await saveData(migrated);
@@ -143,14 +144,22 @@ export function exportBackup(data: AppData): void {
 
 export async function importBackup(file: File): Promise<AppData | null> {
   const text = await file.text();
-  let parsed: any;
+  let parsed: { data?: unknown; animals?: unknown; records?: unknown; documents?: unknown; locations?: unknown; profile?: unknown; security?: unknown; recordCategories?: unknown };
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(text) as typeof parsed;
   } catch {
     alert("This does not look like a valid JSON backup file.");
     return null;
   }
-  const data = parsed.data || parsed;
+  const data = (parsed.data && typeof parsed.data === "object" ? parsed.data : parsed) as {
+    animals?: unknown;
+    records?: unknown;
+    documents?: unknown;
+    locations?: unknown;
+    profile?: unknown;
+    security?: unknown;
+    recordCategories?: unknown;
+  };
   if (!Array.isArray(data.animals) || !Array.isArray(data.records)) {
     alert("This does not look like a HerdLook backup file.");
     return null;
@@ -161,8 +170,9 @@ export async function importBackup(file: File): Promise<AppData | null> {
     records: Array.isArray(data.records) ? data.records : [],
     documents: Array.isArray(data.documents) ? data.documents : [],
     locations: Array.isArray(data.locations) ? data.locations : [],
-    profile: data.profile && typeof data.profile === "object" ? data.profile : blankData.profile,
-    security: data.security && typeof data.security === "object" ? data.security : blankData.security,
+    profile: data.profile && typeof data.profile === "object" ? { ...blankData.profile, ...(data.profile as Partial<AppData["profile"]>) } : blankData.profile,
+    security: data.security && typeof data.security === "object" ? { ...blankData.security, ...(data.security as Partial<AppData["security"]>) } : blankData.security,
+    recordCategories: Array.isArray(data.recordCategories) ? data.recordCategories : [],
   };
 }
 

@@ -1,0 +1,2 @@
+export const APP_VERSION = "HLv1.12";
+export const BUILD_ID = "JRT-HL-20261203-V1-12-RECORD-QUICK-LOOKUP";

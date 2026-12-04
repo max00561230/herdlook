@@ -1,0 +1,105 @@
+import { Animal, Record, RecordCategory } from "./types";
+
+export const BUILT_IN_RECORD_CATEGORIES: RecordCategory[] = [
+  { id: "health", name: "Health" },
+  { id: "vaccination", name: "Vaccination" },
+  { id: "weaning", name: "Weaning" },
+  { id: "weight", name: "Weight" },
+  { id: "breeding", name: "Breeding" },
+  { id: "pregnancy", name: "Pregnancy" },
+  { id: "treatment", name: "Treatment" },
+  { id: "movement", name: "Movement" },
+  { id: "sale", name: "Sale" },
+  { id: "transfer", name: "Transfer" },
+  { id: "death-loss", name: "Death / Loss" },
+  { id: "note", name: "Note" },
+];
+
+type LooseRecord = Record & {
+  categoryId?: string;
+  categoryName?: string;
+  recordType?: string;
+  eventDate?: string;
+  recordDate?: string;
+  weanDate?: string;
+  weaningDate?: string;
+  animalID?: string;
+  animal_id?: string;
+  animalIds?: string[];
+  animalIDs?: string[];
+};
+
+export interface RecordLookupMatch {
+  animal: Animal;
+  records: LooseRecord[];
+}
+
+const clean = (value: unknown) => String(value ?? "").trim();
+const key = (value: unknown) => clean(value).toLowerCase().replace(/[\s_/-]+/g, "");
+
+export function recordCategoryId(record: LooseRecord): string {
+  if (!clean(record.categoryId) && (clean(record.weanDate) || clean(record.weaningDate))) return "weaning";
+  return clean(record.categoryId) || key(record.type || record.recordType || record.categoryName);
+}
+
+export function recordCategoryName(record: LooseRecord): string {
+  if (clean(record.weanDate) || clean(record.weaningDate)) return "Weaning";
+  return clean(record.categoryName) || clean(record.type || record.recordType) || "Uncategorized";
+}
+
+export function normalizeRecordEventDate(record: LooseRecord): string {
+  const raw = [record.eventDate, record.recordDate, record.weanDate, record.weaningDate, record.date]
+    .find(value => clean(value));
+  if (!raw) return "";
+  const value = clean(raw);
+  const match = value.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (match) return `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}`;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, "0")}-${String(parsed.getDate()).padStart(2, "0")}`;
+}
+
+export function recordAnimalIds(record: LooseRecord): string[] {
+  const ids = [record.animalId, record.animalID, record.animal_id, ...(record.animalIds || []), ...(record.animalIDs || [])];
+  return [...new Set(ids.map(clean).filter(Boolean))];
+}
+
+export function recordCategories(records: Record[], custom: RecordCategory[] = []): RecordCategory[] {
+  const result = new Map<string, RecordCategory>();
+  [...BUILT_IN_RECORD_CATEGORIES, ...custom].forEach(category => {
+    const id = clean(category.id) || key(category.name);
+    if (id && !result.has(id)) result.set(id, { ...category, id });
+  });
+  records.forEach(record => {
+    const loose = record as LooseRecord;
+    const id = recordCategoryId(loose);
+    const name = recordCategoryName(loose);
+    if (id && !result.has(id)) result.set(id, { id, name });
+  });
+  return [...result.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function lookupRecords(
+  animals: Animal[],
+  records: Record[],
+  categoryId: string,
+  from: string,
+  to: string,
+): RecordLookupMatch[] {
+  const byAnimal = new Map<string, LooseRecord[]>();
+  records.forEach(record => {
+    const loose = record as LooseRecord;
+    if (categoryId && recordCategoryId(loose) !== categoryId) return;
+    const eventDate = normalizeRecordEventDate(loose);
+    if (from && (!eventDate || eventDate < from)) return;
+    if (to && (!eventDate || eventDate > to)) return;
+    recordAnimalIds(loose).forEach(animalId => {
+      const matches = byAnimal.get(animalId) || [];
+      matches.push(loose);
+      byAnimal.set(animalId, matches);
+    });
+  });
+  return animals
+    .filter(animal => byAnimal.has(animal.id))
+    .map(animal => ({ animal, records: byAnimal.get(animal.id) || [] }));
+}

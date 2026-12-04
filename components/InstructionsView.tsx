@@ -46,7 +46,7 @@ export default function InstructionsView() {
           <li>The app icon appears on your home screen — tap it to open full-screen</li>
         </ol>
         <div className="notice">
-          <strong>Note:</strong> This only works in Safari on iPhone. Chrome and other browsers on iOS don't support PWA installation.
+          <strong>Note:</strong> This only works in Safari on iPhone. Chrome and other browsers on iOS don&apos;t support PWA installation.
         </div>
       </div>
 

@@ -3,7 +3,8 @@
 import { createContext, useContext, useState, useEffect, useRef, ReactNode } from "react";
 import { AppData, Animal, Record, ViewName } from "@/lib/types";
 import { blankData } from "@/lib/db";
-import { uid, today, animalLabel, escapeHtml, exportBackup, importBackup, csvDownload, fileToDataUrl, buildImageSignature, compareSignatures, loadData, saveData } from "@/lib/db";
+import { uid, today, animalLabel, escapeHtml, importBackup, fileToDataUrl, buildImageSignature, compareSignatures, loadData, saveData } from "@/lib/db";
+import { lookupRecords, recordCategories, RecordLookupMatch } from "@/lib/recordLookup";
 
 export interface AppContextType {
   data: AppData;
@@ -97,6 +98,14 @@ export interface AppContextType {
   herdSearch: string; setHerdSearch: (v: string) => void;
   speciesFilter: string; setSpeciesFilter: (v: string) => void;
   filteredAnimals: Animal[];
+  quickLookupMode: "animal" | "record"; setQuickLookupMode: (v: "animal" | "record") => void;
+  recordLookupCategory: string; setRecordLookupCategory: (v: string) => void;
+  recordLookupFrom: string; setRecordLookupFrom: (v: string) => void;
+  recordLookupTo: string; setRecordLookupTo: (v: string) => void;
+  recordLookupResults: RecordLookupMatch[];
+  recordLookupCategories: { id: string; name: string }[];
+  recordLookupError: string;
+  clearRecordLookup: () => void;
   // Record search
   recordSearch: string; setRecordSearch: (v: string) => void;
   recordTypeFilter: string; setRecordTypeFilter: (v: string) => void;
@@ -159,6 +168,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const [herdSearch, setHerdSearch] = useState("");
   const [speciesFilter, setSpeciesFilter] = useState("");
+  const [quickLookupMode, setQuickLookupMode] = useState<"animal" | "record">("animal");
+  const [recordLookupCategory, setRecordLookupCategory] = useState("");
+  const [recordLookupFrom, setRecordLookupFrom] = useState("");
+  const [recordLookupTo, setRecordLookupTo] = useState("");
   const [recordSearch, setRecordSearch] = useState("");
   const [recordTypeFilter, setRecordTypeFilter] = useState("");
 
@@ -191,6 +204,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const importFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { loadData().then(d => { setData(d); setLoading(false); if (d.security?.pin) setLocked(true); }); }, []);
+  // These form fields mirror the persisted owner profile when a backup is loaded.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { const p = data.profile; setOwnerName(p.ownerName||""); setFarmName(p.farmName||""); setOwnerPhone(p.ownerPhone||""); setOwnerEmail(p.ownerEmail||""); setFarmAddress(p.farmAddress||""); setFarmType(p.farmType||""); setVetInfo(p.vetInfo||""); setFarmNotes(p.farmNotes||""); }, [data.profile]);
 
   const save = (nd: AppData, msg?: string) => {
@@ -203,6 +218,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const dueSoon = data.records.filter(r => { if (!r.followUp) return false; const diff = (new Date(r.followUp).getTime() - new Date(today()).getTime()) / 86400000; return diff >= 0 && diff <= 14; }).length;
   const filteredAnimals = data.animals.filter(a => { const hay = [a.code, a.name, a.species, a.breed, a.sex, a.dob, a.tag, a.location, a.markings].join(" ").toLowerCase(); return (!herdSearch || hay.includes(herdSearch.toLowerCase())) && (!speciesFilter || a.species === speciesFilter); });
   const filteredRecords = data.records.slice().reverse().filter(r => { const a = data.animals.find(x => x.id === r.animalId); const hay = [r.type, r.date, r.followUp, r.details, a ? animalLabel(a) : ""].join(" ").toLowerCase(); return (!recordSearch || hay.includes(recordSearch.toLowerCase())) && (!recordTypeFilter || r.type === recordTypeFilter); });
+  const recordLookupCategories = recordCategories(data.records, data.recordCategories || []);
+  const recordLookupError = recordLookupFrom && recordLookupTo && recordLookupFrom > recordLookupTo
+    ? "The From date cannot be later than the To date."
+    : "";
+  const recordLookupResults = recordLookupCategory && !recordLookupError
+    ? lookupRecords(data.animals, data.records, recordLookupCategory, recordLookupFrom, recordLookupTo)
+    : [];
   const selectedAnimal = data.animals.find(a => a.id === selectedAnimalId);
 
   const resetAnimalForm = () => { setEditAnimalId(""); setAnimalCode(""); setAnimalName(""); setAnimalSpecies("Cattle"); setAnimalBreed(""); setAnimalSex(""); setAnimalDob(""); setAnimalTag(""); setAnimalLocation(""); setAnimalMarkings(""); setTempPhotos([]); };
@@ -214,6 +236,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const openRecordModal = (aId?: string) => { if (!data.animals.length) { alert("Add an animal first."); return; } setRecordAnimalId(aId || data.animals[0].id); setRecordType("Health"); setRecordDate(today()); setRecordFollowUp(""); setRecordDetails(""); setRecordModalOpen(true); };
   const saveRecord = () => { save({ ...data, records: [...data.records, { id: uid(), animalId: recordAnimalId, type: recordType, date: recordDate, followUp: recordFollowUp, details: recordDetails, createdAt: new Date().toISOString() }] }, "Record saved"); setRecordModalOpen(false); };
   const deleteRecord = (id: string) => { if (!confirm("Delete this record?")) return; save({ ...data, records: data.records.filter(r => r.id !== id) }, "Record deleted"); };
+  const clearRecordLookup = () => { setRecordLookupCategory(""); setRecordLookupFrom(""); setRecordLookupTo(""); };
 
   const handleLookup = async (file: File) => { const src = await fileToDataUrl(file); setLookupPreview(src); setMatchResults([]); const sig = await buildImageSignature(src).catch(() => null); if (!sig) return; const matches = data.animals.map(a => { const scores = (a.photos || []).map(p => compareSignatures(sig, p.signature)); const best = scores.length ? Math.max(...scores) : 0; return { animal: a, score: best }; }).filter(m => m.score > 0).sort((a, b) => b.score - a.score).slice(0, 3); setMatchResults(matches); };
 
@@ -241,6 +264,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ownerName, setOwnerName, farmName, setFarmName, ownerPhone, setOwnerPhone, ownerEmail, setOwnerEmail, farmAddress, setFarmAddress, farmType, setFarmType, vetInfo, setVetInfo, farmNotes, setFarmNotes, saveOwner,
     newPin, setNewPin, confirmPin, setConfirmPin, savePin, seedDemo, clearData, handleImportBackup, importFileRef,
     herdSearch, setHerdSearch, speciesFilter, setSpeciesFilter, filteredAnimals,
+    quickLookupMode, setQuickLookupMode, recordLookupCategory, setRecordLookupCategory, recordLookupFrom, setRecordLookupFrom, recordLookupTo, setRecordLookupTo, recordLookupResults, recordLookupCategories, recordLookupError, clearRecordLookup,
     recordSearch, setRecordSearch, recordTypeFilter, setRecordTypeFilter, filteredRecords,
     photoCount, dueSoon,
     locked, setLocked, pinInput, setPinInput, pinError, setPinError, loading,

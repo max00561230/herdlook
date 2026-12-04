@@ -1,9 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { AppData, ViewName } from "@/lib/types";
-
-const APP_VERSION = "HLv1.2";
+import { useState } from "react";
+import { ViewName } from "@/lib/types";
+import { APP_VERSION } from "@/lib/version";
 
 const navItems: [ViewName, string][] = [
     ["dashboard", "🏠 Dashboard"],

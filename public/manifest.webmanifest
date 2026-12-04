@@ -1,6 +1,8 @@
 {
   "name": "HerdLook",
   "short_name": "HerdLook",
+  "version": "HLv1.12",
+  "build": "JRT-HL-20261203-V1-12-RECORD-QUICK-LOOKUP",
   "description": "Camera-assisted herd management. Local-only by default.",
   "start_url": "./",
   "display": "standalone",

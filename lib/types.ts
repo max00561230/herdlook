@@ -32,6 +32,12 @@ export interface Record {
   createdAt: string;
 }
 
+export interface RecordCategory {
+  id: string;
+  name: string;
+  active?: boolean;
+}
+
 export interface Document {
   id: string;
   title: string;
@@ -77,6 +83,7 @@ export interface AppData {
   locations: Location[];
   profile: OwnerProfile;
   security: Security;
+  recordCategories?: RecordCategory[];
 }
 
 export type ViewName =
