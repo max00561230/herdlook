@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useApp } from "./AppContext";
 import { csvDownload } from "@/lib/db";
-import { lookupRecords, recordCategoryName } from "@/lib/recordLookup";
+import { lookupRecords, recordCategories, recordCategoryName } from "@/lib/recordLookup";
 
 export default function ReportsView() {
   const {
@@ -15,12 +15,16 @@ export default function ReportsView() {
   const [weaningFrom, setWeaningFrom] = useState("2026-11-21");
   const [weaningTo, setWeaningTo] = useState("2026-11-21");
 
+  const weaningCategory = recordCategories(data.records, data.recordCategories || [])
+    .find(category => category.name.trim().toLowerCase() === "weaned")
+    || recordCategories(data.records, data.recordCategories || [])
+      .find(category => category.name.trim().toLowerCase() === "weaning");
   const weaningError = weaningFrom && weaningTo && weaningFrom > weaningTo
     ? "The From date cannot be later than the To date."
     : "";
   const weaningResults = weaningError
     ? []
-    : lookupRecords(data.animals, data.records, "weaning", weaningFrom, weaningTo);
+    : lookupRecords(data.animals, data.records, weaningCategory?.id || "weaning", weaningFrom, weaningTo);
   const weaningRecordCount = weaningResults.reduce((count, result) => count + result.records.length, 0);
 
   const handleExportAnimals = () => {
