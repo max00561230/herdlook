@@ -1,10 +1,27 @@
 "use client";
 
+import { useState } from "react";
 import { useApp } from "./AppContext";
 import { csvDownload } from "@/lib/db";
+import { lookupRecords, recordCategoryName } from "@/lib/recordLookup";
 
 export default function ReportsView() {
-  const { data } = useApp();
+  const {
+    data,
+    setSelectedAnimalId,
+    setProfileTab,
+    setProfileModalOpen,
+  } = useApp();
+  const [weaningFrom, setWeaningFrom] = useState("2026-11-21");
+  const [weaningTo, setWeaningTo] = useState("2026-11-21");
+
+  const weaningError = weaningFrom && weaningTo && weaningFrom > weaningTo
+    ? "The From date cannot be later than the To date."
+    : "";
+  const weaningResults = weaningError
+    ? []
+    : lookupRecords(data.animals, data.records, "weaning", weaningFrom, weaningTo);
+  const weaningRecordCount = weaningResults.reduce((count, result) => count + result.records.length, 0);
 
   const handleExportAnimals = () => {
     const header = ["ID", "Code", "Name", "Species", "Breed", "Sex", "DOB", "Tag/RFID", "Location", "Markings", "Created"];
@@ -29,6 +46,53 @@ export default function ReportsView() {
 
   return (
     <>
+      <div className="card" data-testid="weaning-report">
+        <h3 style={{ marginTop: 0 }}>Weaning Report</h3>
+        <p className="muted">
+          Review structured Weaning records by inclusive local date. Each animal appears once even
+          when more than one matching record exists.
+        </p>
+        <div className="grid two">
+          <div className="field">
+            <label htmlFor="weaning-report-from">From</label>
+            <input id="weaning-report-from" type="date" value={weaningFrom} onChange={e => setWeaningFrom(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="weaning-report-to">To</label>
+            <input id="weaning-report-to" type="date" value={weaningTo} onChange={e => setWeaningTo(e.target.value)} />
+          </div>
+        </div>
+        {weaningError && <div className="notice" role="alert">{weaningError}</div>}
+        {!weaningError && (
+          <>
+            <div className="row lookup-summary" aria-live="polite">
+              <strong>Animals Found: {weaningResults.length}</strong>
+              <span className="muted">Matching Records: {weaningRecordCount}</span>
+            </div>
+            <div className="record-lookup-results">
+              {weaningResults.map(result => (
+                <button
+                  key={result.animal.id}
+                  className="record lookup-result"
+                  onClick={() => {
+                    setSelectedAnimalId(result.animal.id);
+                    setProfileTab("overview");
+                    setProfileModalOpen(true);
+                  }}
+                >
+                  <span><strong>{result.animal.code || result.animal.name || "Unnamed animal"}</strong></span>
+                  <span className="lookup-record-detail">
+                    <strong>{recordCategoryName(result.records[0])}</strong>
+                    <small>{result.records.length} matching record{result.records.length === 1 ? "" : "s"}</small>
+                  </span>
+                </button>
+              ))}
+              {weaningResults.length === 0 && <div className="empty">No structured Weaning records found for this date range.</div>}
+            </div>
+          </>
+        )}
+      </div>
+
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Export Animal Data (CSV)</h3>
         <p className="muted">
