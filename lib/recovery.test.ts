@@ -68,6 +68,37 @@ test("parses the real HerdLook package layout with separate collection files", (
   }
 });
 
+test("maps legacy settings owner fields into the current profile shape", () => {
+  const result = parseBackupText(JSON.stringify({
+    manifest: { format: "herdlook", formatVersion: 1 },
+    files: {
+      "animals.json": JSON.stringify([{ id: "a1" }]),
+      "records.json": JSON.stringify([]),
+      "settings.json": JSON.stringify({
+        owner: {
+          ownerName: "Tony Francis",
+          managerName: "",
+          farmName: "Delmar Farm Inc",
+          ownerPhone: "2528850256",
+          ownerEmail: "tfrancis@delmarfarmnc.com",
+          farmAddress: "PO Box 308, Enfield,NC 27823",
+          farmType: "Cattle",
+          vetInfo: "Cole Younger (252) 459-5085",
+        },
+        customRecordCategories: [{ id: "weaned", name: "Weaned" }],
+      }),
+    },
+  }));
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.data.profile.ownerName, "Tony Francis");
+  assert.equal(result.data.profile.farmName, "Delmar Farm Inc");
+  assert.equal(result.data.profile.ownerPhone, "2528850256");
+  assert.equal(result.data.profile.ownerEmail, "tfrancis@delmarfarmnc.com");
+  assert.equal(result.data.profile.farmAddress, "PO Box 308, Enfield,NC 27823");
+  assert.equal(result.data.recordCategories?.[0].name, "Weaned");
+});
+
 test("parses a merged-style package with file entries and nested payload", () => {
   const result = parseBackupText(JSON.stringify({
     manifest: { version: "1.11", kind: "merged" },

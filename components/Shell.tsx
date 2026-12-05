@@ -85,13 +85,8 @@ export default function Shell({ view, setView, children }: {
         </nav>
 
         <div className="side-card">
-          <strong>Beta PWA plan</strong>
-          <p>Use this beta inside the started PWA for user reviews. Keep data local-only. Move to the full version after beta feedback.</p>
-        </div>
-
-        <div className="side-card">
-          <strong>Local-only beta</strong>
-          <p>HerdLook stores data on this device/browser by default. No cloud database, no server account, and no automatic upload.</p>
+          <strong>Local data storage</strong>
+          <p>Local data storage. No automatic cloud sync.</p>
         </div>
 
         <div className="side-card">

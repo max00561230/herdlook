@@ -40,16 +40,25 @@ function unwrapData(value: unknown): Record<string, unknown> | null {
 export function normalizeAppData(value: unknown): AppData | null {
   const source = unwrapData(value);
   if (!source || !Array.isArray(source.animals) || !Array.isArray(source.records)) return null;
+  const rawProfile = isObject(source.profile) ? source.profile : {};
+  // Legacy HerdLook packages store owner/farm fields under settings.owner,
+  // while the current app persists them as data.profile. Accept both shapes.
+  const profileSource = isObject(rawProfile.owner) ? rawProfile.owner : rawProfile;
+  const rawCategories = Array.isArray(source.recordCategories)
+    ? source.recordCategories
+    : Array.isArray(source.customRecordCategories)
+      ? source.customRecordCategories
+      : Array.isArray(rawProfile.customRecordCategories)
+        ? rawProfile.customRecordCategories
+      : [];
   return {
     animals: source.animals as AppData["animals"],
     records: source.records as AppData["records"],
     documents: Array.isArray(source.documents) ? source.documents as AppData["documents"] : [],
     locations: Array.isArray(source.locations) ? source.locations as AppData["locations"] : [],
-    profile: isObject(source.profile) ? { ...blankProfile, ...source.profile } : { ...blankProfile },
+    profile: { ...blankProfile, ...profileSource },
     security: isObject(source.security) ? { ...blankSecurity, ...source.security } : { ...blankSecurity },
-    recordCategories: Array.isArray(source.recordCategories)
-      ? source.recordCategories as AppData["recordCategories"]
-      : [],
+    recordCategories: rawCategories as AppData["recordCategories"],
     groupRecords: Array.isArray(source.groupRecords)
       ? source.groupRecords
       : Array.isArray(source.groupRecord)
