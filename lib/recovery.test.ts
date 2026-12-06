@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { countData, hasMeaningfulData, mergeMissingData, normalizeAppData, parseBackupText, selectLegacyRecovery } from "./recovery";
 
-const animal = { id: "a1", photos: [{ id: "p1" }, { id: "p2" }] };
+const animal = { id: "a1", photos: [{ id: "p1", src: "data:image/jpeg;base64,AA==" }, { id: "p2", src: "data:image/jpeg;base64,BB==" }] };
 const record = { id: "r1", animalId: "a1" };
 
 test("normalizes plain legacy JSON and preserves related collections", () => {
@@ -65,7 +65,7 @@ test("parses a packaged .herdlook JSON manifest with object files", () => {
 test("parses the real HerdLook package layout with separate collection files", () => {
   const animals = Array.from({ length: 70 }, (_, index) => ({
     id: `animal-${index + 1}`,
-    photos: Array.from({ length: index < 8 ? 3 : 2 }, (_, photoIndex) => ({ id: `photo-${index + 1}-${photoIndex + 1}` })),
+    photos: Array.from({ length: index < 8 ? 3 : 2 }, (_, photoIndex) => ({ id: `photo-${index + 1}-${photoIndex + 1}`, src: `data:image/jpeg;base64,${index}${photoIndex}` })),
   }));
   const records = Array.from({ length: 44 }, (_, index) => ({ id: `record-${index + 1}`, animalId: animals[index % animals.length].id }));
   const result = parseBackupText(JSON.stringify({
@@ -185,4 +185,33 @@ test("hydrates missing photo payloads without replacing an existing photo", () =
   const partial = normalizeAppData({ animals: [{ id: "a1", code: "303", tag: "303", photos: [{ id: "p1", src: "" }] }], records: [] })!;
   const merged = mergeMissingData(partial, incoming);
   assert.equal(merged.animals[0].photos[0].src, "data:image/jpeg;base64,REAL");
+});
+
+test("normalizeAppData hydrates photo src from a separate legacy photos dict", () => {
+  const result = normalizeAppData({
+    animals: [{ id: "a1", tag: "299", photos: [{ id: "photo-1", photoId: "photo-1", animalId: "a1", thumbnailPath: "photos/photo-1/thumbnail.jpg", fullPath: "photos/photo-1/full.jpg" }] }],
+    records: [],
+    photos: { "photo-1": { id: "photo-1", animalId: "a1", thumbnail: "data:image/jpeg;base64,THUMB", full: "data:image/jpeg;base64,FULLPAYLOAD", type: "image/jpeg", createdAt: "2026-01-01T00:00:00Z" } },
+  });
+  assert.ok(result);
+  assert.equal(result!.animals[0].photos[0].src, "data:image/jpeg;base64,FULLPAYLOAD");
+  assert.equal(countData(result).photos, 1);
+});
+
+test("normalizeAppData does not overwrite existing photo src during hydration", () => {
+  const result = normalizeAppData({
+    animals: [{ id: "a1", tag: "299", photos: [{ id: "photo-1", photoId: "photo-1", src: "data:image/jpeg;base64,EXISTING" }] }],
+    records: [],
+    photos: { "photo-1": { full: "data:image/jpeg;base64,SHOULDNOTREPLACE" } },
+  });
+  assert.ok(result);
+  assert.equal(result!.animals[0].photos[0].src, "data:image/jpeg;base64,EXISTING");
+});
+
+test("countData does not count photos without src as viewable photographs", () => {
+  const data = normalizeAppData({
+    animals: [{ id: "a1", photos: [{ id: "p1", src: "data:image/jpeg;base64,AA==" }, { id: "p2", src: "" }, { id: "p3" }] }],
+    records: [],
+  })!;
+  assert.equal(countData(data).photos, 1);
 });

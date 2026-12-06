@@ -75,8 +75,32 @@ export function normalizeAppData(value: unknown): AppData | null {
       : Array.isArray(rawProfile.customRecordCategories)
         ? rawProfile.customRecordCategories
       : [];
+
+  const animals = source.animals as AppData["animals"];
+
+  // Hydrate photo payloads from a separate photos dict if present.
+  // Legacy v1 backups and some IndexedDB snapshots store image bytes in a
+  // top-level photos map keyed by photoId, with animal photo entries
+  // containing only metadata (id, photoId, thumbnailPath, fullPath) and NO
+  // inline src. Without this step, migrating such data permanently loses all
+  // image data — the root cause of the 2026-12 photo-loss incident.
+  const legacyPhotos = isObject(source.photos) ? source.photos : null;
+  if (legacyPhotos) {
+    for (const animal of animals) {
+      if (!Array.isArray(animal.photos)) continue;
+      animal.photos = animal.photos.map(photo => {
+        if (!isObject(photo) || (typeof photo.src === "string" && photo.src)) return photo;
+        const photoId = String(photo.photoId ?? photo.id ?? "");
+        const payload = isObject(legacyPhotos[photoId]) ? legacyPhotos[photoId] : null;
+        const src = payload && typeof payload.full === "string" ? payload.full : undefined;
+        if (!src) return photo;
+        return { ...photo, id: photoId, src, angle: String(photo.angle ?? "Reference"), signature: null, createdAt: String(photo.createdAt ?? new Date().toISOString()) };
+      });
+    }
+  }
+
   return {
-    animals: source.animals as AppData["animals"],
+    animals,
     records: source.records as AppData["records"],
     documents: Array.isArray(source.documents)
       ? source.documents as AppData["documents"]
@@ -229,7 +253,10 @@ export function countData(data: AppData | null): DataCounts {
   return {
     animals: data?.animals.length ?? 0,
     records: data?.records.length ?? 0,
-    photos: data?.animals.reduce((count, animal) => count + (animal.photos?.length ?? 0), 0) ?? 0,
+    // Count only photos with actual image data — metadata-only entries
+    // (id, photoId, thumbnailPath, fullPath without src) do not represent
+    // viewable photographs and must not inflate the count.
+    photos: data?.animals.reduce((count, animal) => count + (animal.photos?.filter(photo => typeof photo.src === "string" && photo.src.length > 0).length ?? 0), 0) ?? 0,
     documents: data?.documents.length ?? 0,
     locations: data?.locations.length ?? 0,
     customCategories: data?.recordCategories?.length ?? 0,
