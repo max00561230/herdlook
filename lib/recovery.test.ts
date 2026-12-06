@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { countData, normalizeAppData, parseBackupText, selectLegacyRecovery } from "./recovery";
+import { countData, hasMeaningfulData, normalizeAppData, parseBackupText, selectLegacyRecovery } from "./recovery";
 
 const animal = { id: "a1", photos: [{ id: "p1" }, { id: "p2" }] };
 const record = { id: "r1", animalId: "a1" };
@@ -18,6 +19,28 @@ test("normalizes plain legacy JSON and preserves related collections", () => {
     assert.equal(countData(result.data).customCategories, 1);
     assert.equal(countData(result.data).groupRecords, 1);
   }
+});
+
+test("normalizes the deployed legacy localStorage shape without dropping owner data or documents", () => {
+  const result = normalizeAppData({
+    animals: [animal], records: [record],
+    docs: [{ id: "d1", title: "Cattle health" }],
+    owner: { ownerName: "Tony Francis", farmName: "Delmar Farm Inc" },
+    customRecordCategories: [{ id: "custom-record-weaned", name: "Weaned" }],
+    pin: "1234",
+  });
+  assert.ok(result);
+  assert.equal(result.profile.ownerName, "Tony Francis");
+  assert.equal(result.profile.farmName, "Delmar Farm Inc");
+  assert.equal(result.documents.length, 1);
+  assert.equal(result.recordCategories?.[0].id, "custom-record-weaned");
+  assert.equal(result.security.pin, "1234");
+});
+
+test("treats owner profile data as meaningful so it cannot be overwritten by legacy startup recovery", () => {
+  const current = normalizeAppData({ animals: [], records: [], profile: { farmName: "Newer Farm" } });
+  assert.equal(hasMeaningfulData(current), true);
+  assert.equal(selectLegacyRecovery(current, [{ source: "legacy", data: normalizeAppData({ animals: [animal], records: [record] }) }]), null);
 });
 
 test("protects current data even when a legacy source exists", () => {
@@ -65,6 +88,17 @@ test("parses the real HerdLook package layout with separate collection files", (
     assert.equal(countData(result.data).photos, 148);
     assert.equal(countData(result.data).locations, 0);
     assert.equal(countData(result.data).documents, 0);
+  }
+});
+
+test("parses the verified owner recovery package at the expected baseline", () => {
+  const text = readFileSync("/Users/max0056/Documents/Obsidian/Tony-vault/herdlookfiles/HerdLook-Full-Backup-2026-11-27.herdlook", "utf8");
+  const result = parseBackupText(text);
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    const counts = countData(result.data);
+    assert.deepEqual({ animals: counts.animals, records: counts.records, photos: counts.photos }, { animals: 67, records: 55, photos: 146 });
+    assert.equal(result.data.records.filter(record => record.type === "Weaned" && record.date === "2026-11-21").length, 16);
   }
 });
 

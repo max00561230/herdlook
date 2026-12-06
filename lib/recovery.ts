@@ -58,7 +58,13 @@ function unwrapData(value: unknown): Record<string, unknown> | null {
 export function normalizeAppData(value: unknown): AppData | null {
   const source = unwrapData(value);
   if (!source || !Array.isArray(source.animals) || !Array.isArray(source.records)) return null;
-  const rawProfile = isObject(source.profile) ? source.profile : {};
+  const rawProfile = isObject(source.profile)
+    ? source.profile
+    : isObject(source.owner)
+      ? source.owner
+      : isObject(source.farm)
+        ? source.farm
+        : {};
   // Legacy HerdLook packages store owner/farm fields under settings.owner,
   // while the current app persists them as data.profile. Accept both shapes.
   const profileSource = isObject(rawProfile.owner) ? rawProfile.owner : rawProfile;
@@ -72,10 +78,18 @@ export function normalizeAppData(value: unknown): AppData | null {
   return {
     animals: source.animals as AppData["animals"],
     records: source.records as AppData["records"],
-    documents: Array.isArray(source.documents) ? source.documents as AppData["documents"] : [],
+    documents: Array.isArray(source.documents)
+      ? source.documents as AppData["documents"]
+      : Array.isArray(source.docs)
+        ? source.docs as AppData["documents"]
+        : [],
     locations: Array.isArray(source.locations) ? source.locations as AppData["locations"] : [],
     profile: { ...blankProfile, ...profileSource },
-    security: isObject(source.security) ? { ...blankSecurity, ...source.security } : { ...blankSecurity },
+    security: isObject(source.security)
+      ? { ...blankSecurity, ...source.security }
+      : typeof source.pin === "string"
+        ? { pin: source.pin }
+        : { ...blankSecurity },
     recordCategories: rawCategories as AppData["recordCategories"],
     groupRecords: Array.isArray(source.groupRecords)
       ? source.groupRecords
@@ -225,7 +239,9 @@ export function countData(data: AppData | null): DataCounts {
 
 export function hasMeaningfulData(data: AppData | null): boolean {
   const counts = countData(data);
-  return counts.animals > 0 || counts.records > 0 || counts.photos > 0 || counts.documents > 0 || counts.locations > 0 || counts.groupRecords > 0;
+  const profile = data?.profile;
+  const hasProfile = !!profile && Object.values(profile).some(value => String(value ?? "").trim() !== "");
+  return counts.animals > 0 || counts.records > 0 || counts.photos > 0 || counts.documents > 0 || counts.locations > 0 || counts.customCategories > 0 || counts.groupRecords > 0 || hasProfile;
 }
 
 export interface RecoverySource {

@@ -1,5 +1,5 @@
 import { Animal, AppData } from "./types";
-import { countData, normalizeAppData, parseBackupText, BackupParseResult, DataCounts, BackupPhotoMode, BackupManifest } from "./recovery";
+import { countData, normalizeAppData, parseBackupText, BackupParseResult, DataCounts, BackupPhotoMode, BackupManifest, hasMeaningfulData, selectLegacyRecovery } from "./recovery";
 import { APP_VERSION, BUILD_ID } from "./version";
 
 const DB_NAME = "herdlook_db";
@@ -42,8 +42,16 @@ export const blankData: AppData = {
 
 export async function loadData(): Promise<AppData> {
   const current = await readCurrentData();
-  // Startup is discovery-only. Legacy data is never copied without an explicit
-  // recovery action from Settings, so an owner can review the source first.
+  if (hasMeaningfulData(current)) return current!;
+
+  // A missing/empty modern store must not hide a real legacy herd. Migrate only
+  // when the current store is empty; never merge over a partially populated
+  // current store and never delete the legacy source after migration.
+  const candidate = selectLegacyRecovery(current, await discoverLegacyData());
+  if (candidate?.data) {
+    await saveData(candidate.data);
+    return candidate.data;
+  }
   return current || { ...blankData };
 }
 
@@ -57,7 +65,7 @@ async function readCurrentData(): Promise<AppData | null> {
       request.onsuccess = () => {
         const data = request.result;
         db.close();
-        resolve(normalizeAppData(data) || { ...blankData });
+        resolve(normalizeAppData(data));
       };
       request.onerror = () => {
         db.close();
@@ -76,6 +84,10 @@ export interface LegacyDataSource {
 }
 
 const LEGACY_LOCAL_STORAGE_KEYS = ["herdlook_mobile_ux_beta_v1", "herdlook_beta_v1"];
+const LEGACY_INDEXED_DATABASES = [
+  { name: "HerdLookFullLocalDB", store: "herdlook_state", key: "herdlook_full_state" },
+  { name: "herdlook", store: "", key: "" },
+];
 
 export async function discoverLegacyData(): Promise<LegacyDataSource[]> {
   const sources: LegacyDataSource[] = [];
@@ -89,45 +101,55 @@ export async function discoverLegacyData(): Promise<LegacyDataSource[]> {
       sources.push({ source: `localStorage:${key}`, data, counts: countData(data) });
     }
   }
-  const indexed = await readLegacyIndexedDB();
-  sources.push({ source: "IndexedDB:herdlook", data: indexed, counts: countData(indexed) });
+  sources.push(...await readLegacyIndexedDB());
   return sources;
 }
 
-async function readLegacyIndexedDB(): Promise<AppData | null> {
-  if (typeof indexedDB === "undefined") return null;
+async function readLegacyIndexedDB(): Promise<LegacyDataSource[]> {
+  if (typeof indexedDB === "undefined") return [];
+  // Do not call indexedDB.open() unless the database is already present: opening
+  // an unknown name creates a blank database and can mask the user's old data.
+  const catalog = (indexedDB as IDBFactory & { databases?: () => Promise<IDBDatabaseInfo[]> }).databases;
+  if (!catalog) return [];
+  let databases: IDBDatabaseInfo[];
+  try { databases = await catalog.call(indexedDB); } catch { return []; }
+  const sources: LegacyDataSource[] = [];
+  for (const config of LEGACY_INDEXED_DATABASES) {
+    if (!databases.some(database => database.name === config.name)) continue;
+    const data = await readLegacyDatabase(config);
+    sources.push({ source: `IndexedDB:${config.name}`, data, counts: countData(data) });
+  }
+  return sources;
+}
+
+function readLegacyDatabase(config: { name: string; store: string; key: string }): Promise<AppData | null> {
   return new Promise(resolve => {
-    const inspect = () => {
-      const request = indexedDB.open("herdlook");
-      request.onerror = () => resolve(null);
-      request.onsuccess = () => {
-        const db = request.result;
-        const names = Array.from(db.objectStoreNames);
-        if (!names.length) { db.close(); resolve(null); return; }
-        const tx = db.transaction(names, "readonly");
-        const values: unknown[] = [];
-        for (const name of names) {
-          const req = tx.objectStore(name).getAll();
-          req.onsuccess = () => values.push(...req.result);
-        }
-        tx.oncomplete = () => {
-          db.close();
-          const direct = values.map(normalizeAppData).find(Boolean) || null;
-          if (direct) { resolve(direct); return; }
-          const aggregate = values.find(value => typeof value === "object" && value !== null && (Array.isArray((value as Record<string, unknown>).animals) || Array.isArray((value as Record<string, unknown>).records)));
-          resolve(normalizeAppData(aggregate));
+    const request = indexedDB.open(config.name);
+    request.onerror = () => resolve(null);
+    request.onsuccess = () => {
+      const db = request.result;
+      const names = Array.from(db.objectStoreNames);
+      if (!names.length) { db.close(); resolve(null); return; }
+      const storeNames = config.store && names.includes(config.store) ? [config.store] : names;
+      const tx = db.transaction(storeNames, "readonly");
+      const values: unknown[] = [];
+      for (const name of storeNames) {
+        const store = tx.objectStore(name);
+        const result = config.key && name === config.store ? store.get(config.key) : store.getAll();
+        result.onsuccess = () => {
+          if (Array.isArray(result.result)) values.push(...result.result);
+          else if (result.result !== undefined) values.push(result.result);
         };
-        tx.onerror = () => { db.close(); resolve(null); };
+      }
+      tx.oncomplete = () => {
+        db.close();
+        const candidates = values.flatMap(value => value && typeof value === "object" && "data" in value
+          ? [(value as { data: unknown }).data]
+          : [value]);
+        resolve(candidates.map(normalizeAppData).find(Boolean) || null);
       };
+      tx.onerror = () => { db.close(); resolve(null); };
     };
-    // databases() lets discovery remain read-only. If the browser cannot enumerate
-    // databases, do not open a possibly missing name because open() would create it.
-    const catalog = (indexedDB as IDBFactory & { databases?: () => Promise<IDBDatabaseInfo[]> }).databases;
-    if (!catalog) { resolve(null); return; }
-    catalog.call(indexedDB).then(dbs => {
-      if (dbs.some(db => db.name === "herdlook")) inspect();
-      else resolve(null);
-    }).catch(() => resolve(null));
   });
 }
 

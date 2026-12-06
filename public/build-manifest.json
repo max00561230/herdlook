@@ -1,6 +1,6 @@
 {
   "app": "HerdLook",
-  "version": "HLv1.13.3",
-  "build": "JRT-HL-20261206-V1-13-3-RECORD-TYPE-MANAGEMENT",
+  "version": "HLv1.13.4",
+  "build": "JRT-HL-20261206-V1-13-4-DATA-MIGRATION-REPAIR",
   "feature": "Cross-device portable backups with photo-size presets"
 }
