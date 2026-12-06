@@ -306,18 +306,25 @@ export function mergeMissingData(current: AppData, incoming: AppData): AppData {
     let photosChanged = false;
     (source.photos || []).forEach(photo => {
       const index = photoIndexes.get(photo.id);
-      if (index === undefined) { photos.push(photo); photosChanged = true; }
-      else if (!photos[index].src && photo.src) {
-        // Hydrate a photo that has no image data
+      if (index === undefined) {
+        // New photo not in current data — add it
+        photos.push(photo); photosChanged = true;
+      } else if (!photos[index].src && photo.src) {
+        // Hydrate a photo that has no image data (same photo ID, same animal)
         photos[index] = { ...photos[index], src: photo.src, signature: photo.signature || null };
         photosChanged = true;
       } else if (photo.src && photos[index].src && photo.src.length > photos[index].src.length * 1.5) {
-        // Upgrade to a higher-quality version if the incoming photo is significantly larger
-        // (e.g., replacing a 512px compact photo with the original full-resolution photo).
-        // The 1.5x threshold prevents redundant replacements for near-identical sizes.
+        // Upgrade to a higher-quality version ONLY when:
+        // 1. The photo ID matches exactly (same photo, not a different one)
+        // 2. The incoming photo is significantly larger (>1.5x) — indicating higher resolution
+        // 3. The photo belongs to the same animal (guaranteed by the outer matching loop)
+        // The photo ID match at line 308 (photoIndexes.get) ensures this is the SAME photo,
+        // just at a different quality. We do NOT replace photos with different IDs.
         photos[index] = { ...photos[index], src: photo.src, signature: photo.signature || photos[index].signature || null };
         photosChanged = true;
       }
+      // If photo.src exists but is smaller than current, keep current (no downgrade)
+      // If photo IDs don't match, the photo is either new (added above) or belongs to a different animal (not processed here)
     });
     if (photosChanged) {
       const index = animals.findIndex(animal => animal.id === existing.id);

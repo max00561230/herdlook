@@ -3,7 +3,7 @@
 import { createContext, useContext, useState, useEffect, useRef, ReactNode } from "react";
 import { AppData, Animal, Record, RecordCategory, ViewName, GroupRecord } from "@/lib/types";
 import { blankData } from "@/lib/db";
-import { uid, today, animalLabel, escapeHtml, importBackupForMerge, fileToDataUrl, buildImageSignature, compareSignatures, loadData, saveData, verifyPersisted, discoverLegacyData, LegacyDataSource } from "@/lib/db";
+import { uid, today, animalLabel, escapeHtml, importBackupForMerge, fileToDataUrl, buildImageSignature, compareSignatures, loadData, saveData, verifyPersisted, checkStorageAccess, discoverLegacyData, LegacyDataSource } from "@/lib/db";
 import { activeRecordCategories, BUILT_IN_RECORD_CATEGORIES, lookupRecords, recordCategories, RecordLookupMatch } from "@/lib/recordLookup";
 import { mergeMissingData } from "@/lib/recovery";
 
@@ -13,6 +13,7 @@ export interface AppContextType {
   setView: (v: ViewName) => void;
   toast: string;
   setToast: (t: string) => void;
+  storageError: string | null;
   // Helpers
   primaryPhoto: (a: Animal) => string;
   animalLabel: (a: Animal) => string;
@@ -161,6 +162,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [locked, setLocked] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState(false);
+  const [storageError, setStorageError] = useState<string | null>(null);
 
   const [animalModalOpen, setAnimalModalOpen] = useState(false);
   const [editAnimalId, setEditAnimalId] = useState("");
@@ -237,12 +239,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     loadData()
       .then(d => { setData(d); setLoading(false); if (d.security?.pin) setLocked(true); })
-      .catch(() => {
-        // If loading fails, start with blank data so the app is still usable
-        setData(blankData);
+      .catch((err) => {
+        // Storage access FAILED — do NOT start with blank data (would overwrite on next save).
+        // Instead, show the user an error and block data-changing operations.
+        const reason = (err as Error)?.message || "Could not access local storage.";
+        setStorageError(reason);
         setLoading(false);
-        setToast("Could not load saved data. Starting with empty herd.");
-        setTimeout(() => setToast(""), 5000);
+        setData(blankData);
+        setToast("⚠️ Could not load your saved data. Do NOT add or edit animals — your existing data may be at risk. Try restarting the app or using a different browser.");
+        setTimeout(() => setToast(""), 8000);
       });
     discoverLegacyData().then(setRecoverySources).catch(() => {});
   }, []);
@@ -251,6 +256,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => { const p = data.profile; setOwnerName(p.ownerName||""); setFarmName(p.farmName||""); setOwnerPhone(p.ownerPhone||""); setOwnerEmail(p.ownerEmail||""); setFarmAddress(p.farmAddress||""); setFarmType(p.farmType||""); setVetInfo(p.vetInfo||""); setFarmNotes(p.farmNotes||""); }, [data.profile]);
 
   const save = (nd: AppData, msg?: string) => {
+    // Block saves when storage is known to be unavailable to prevent blank-data overwrite
+    if (storageError) {
+      alert(
+        `SAVE BLOCKED — local storage is not accessible.\n\n` +
+        `Error: ${storageError}\n\n` +
+        `Your data was NOT saved. Do NOT continue making changes.\n` +
+        `Try restarting the app or using a different browser.\n` +
+        `If this persists, export a backup from a working device first.`
+      );
+      return;
+    }
     const previousData = data;
     setData(nd);
     saveData(nd)
@@ -259,9 +275,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // Revert to previous data so UI matches what's actually persisted
         setData(previousData);
         const reason = (err as Error)?.message || String(err);
+        const isQuota = reason.toLowerCase().includes("quota") || reason.toLowerCase().includes("abort");
         alert(
           `SAVE FAILED — your data was NOT saved.\n\n` +
           `Reason: ${reason}\n\n` +
+          (isQuota ? `This device may not have enough storage space.\n\n` : ``) +
           `Your previous data has been restored. Please try again.\n` +
           `If this keeps happening, export a backup before making further changes.`
         );
@@ -357,6 +375,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const handleImportBackup = async () => {
     const file = importFileRef.current?.files?.[0];
     if (!file) { alert("Choose a backup file first."); return; }
+    if (storageError) {
+      alert(
+        `RECOVERY BLOCKED — local storage is not accessible.\n\n` +
+        `Error: ${storageError}\n\n` +
+        `Recovery cannot proceed because data cannot be saved to this device.\n` +
+        `Try restarting the app or using a different browser.`
+      );
+      return;
+    }
     const previousData = data;
     let result: AppData | null;
     try {
@@ -440,7 +467,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   const ctx: AppContextType = {
-    data, view, setView, toast, setToast,
+    data, view, setView, toast, setToast, storageError,
     primaryPhoto, animalLabel, escapeHtml,
     animalModalOpen, setAnimalModalOpen, editAnimalId, animalCode, setAnimalCode, animalName, setAnimalName, animalSpecies, setAnimalSpecies, animalBreed, setAnimalBreed, animalSex, setAnimalSex, animalDob, setAnimalDob, animalTag, setAnimalTag, animalLocation, setAnimalLocation, animalMarkings, setAnimalMarkings, tempPhotos, setTempPhotos, photoInputRef, lookupFileRef, resetAnimalForm, openEditAnimal, saveAnimal, deleteAnimal, handlePhotoUpload,
     recordModalOpen, setRecordModalOpen, recordAnimalId, setRecordAnimalId, recordType, setRecordType, recordDate, setRecordDate, recordFollowUp, setRecordFollowUp, recordDetails, setRecordDetails, recordTypeCategories, allRecordTypeCategories, recordTypeManagerOpen, setRecordTypeManagerOpen, createRecordCategory, renameRecordCategory, setRecordCategoryActive, openRecordModal, editRecordId, openEditRecord, saveRecord, deleteRecord, groupRecordModalOpen, setGroupRecordModalOpen, groupRecordAnimalIds, setGroupRecordAnimalIds, groupRecordType, setGroupRecordType, groupRecordDate, setGroupRecordDate, groupRecordFollowUp, setGroupRecordFollowUp, groupRecordDetails, setGroupRecordDetails, openGroupRecordModal, saveGroupRecord,

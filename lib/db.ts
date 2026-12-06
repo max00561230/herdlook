@@ -41,7 +41,14 @@ export const blankData: AppData = {
 };
 
 export async function loadData(): Promise<AppData> {
-  const current = await readCurrentData();
+  let current: AppData | null;
+  try {
+    current = await readCurrentData();
+  } catch (err) {
+    // Storage access FAILED — do NOT return blankData (would overwrite on next save).
+    // Re-throw so the caller knows storage is unavailable and can block data-changing operations.
+    throw err;
+  }
   if (hasMeaningfulData(current)) return current!;
 
   // A missing/empty modern store must not hide a real legacy herd. Migrate only
@@ -60,6 +67,32 @@ export async function loadData(): Promise<AppData> {
   return current || { ...blankData };
 }
 
+/** Distinguish between "no data exists" and "storage access failed". */
+export interface StorageCheckResult {
+  accessible: boolean;
+  error?: string;
+}
+
+/** Check whether IndexedDB is accessible without reading data. */
+export async function checkStorageAccess(): Promise<StorageCheckResult> {
+  if (typeof indexedDB === "undefined") {
+    return { accessible: false, error: "This browser does not support local storage (IndexedDB)." };
+  }
+  try {
+    const db = await openDB();
+    return new Promise<StorageCheckResult>((resolve) => {
+      const tx = db.transaction(STORE_NAME, "readonly");
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.getKey(DATA_KEY);
+      req.onsuccess = () => { db.close(); resolve({ accessible: true }); };
+      req.onerror = () => { db.close(); resolve({ accessible: false, error: "Storage transaction failed." }); };
+      tx.onerror = () => { db.close(); resolve({ accessible: false, error: tx.error?.message || "Storage transaction failed." }); };
+    });
+  } catch (err) {
+    return { accessible: false, error: (err as Error)?.message || "Could not open local storage." };
+  }
+}
+
 async function readCurrentData(): Promise<AppData | null> {
   try {
     const db = await openDB();
@@ -70,15 +103,17 @@ async function readCurrentData(): Promise<AppData | null> {
       request.onsuccess = () => {
         const data = request.result;
         db.close();
-        resolve(normalizeAppData(data));
+        // null means "no data stored" (key doesn't exist) — distinct from an error
+        resolve(data === undefined ? null : normalizeAppData(data));
       };
       request.onerror = () => {
         db.close();
         reject(request.error);
       };
     });
-  } catch {
-    return null;
+  } catch (err) {
+    // Re-throw so callers can distinguish "storage error" from "no data"
+    throw new Error(`Storage access failed: ${(err as Error)?.message || "unknown error"}`);
   }
 }
 
@@ -189,11 +224,32 @@ export async function verifyPersisted(expected: AppData): Promise<boolean> {
   try {
     const stored = await readCurrentData();
     if (!stored) return false;
+    // Verify animal count
     if (stored.animals.length !== expected.animals.length) return false;
+    // Verify record count
     if (stored.records.length !== expected.records.length) return false;
+    // Verify photo count (photos with actual image data)
     const expectedPhotoCount = expected.animals.reduce((n, a) => n + (a.photos?.filter(p => p.src && p.src.length > 100).length || 0), 0);
     const storedPhotoCount = stored.animals.reduce((n, a) => n + (a.photos?.filter(p => p.src && p.src.length > 100).length || 0), 0);
     if (storedPhotoCount !== expectedPhotoCount) return false;
+    // Verify record IDs match (catches dropped or reordered records)
+    const expectedRecordIds = new Set(expected.records.map(r => r.id));
+    const storedRecordIds = new Set(stored.records.map(r => r.id));
+    if (expectedRecordIds.size !== storedRecordIds.size) return false;
+    for (const id of expectedRecordIds) {
+      if (!storedRecordIds.has(id)) return false;
+    }
+    // Verify Weaned records specifically (the critical historical records)
+    const expectedWeaned = expected.records.filter(r => r.type === "Weaned").length;
+    const storedWeaned = stored.records.filter(r => r.type === "Weaned").length;
+    if (expectedWeaned !== storedWeaned) return false;
+    // Verify photo IDs match (catches dropped or mismatched photos)
+    const expectedPhotoIds = new Set(expected.animals.flatMap(a => (a.photos || []).map(p => p.id)));
+    const storedPhotoIds = new Set(stored.animals.flatMap(a => (a.photos || []).map(p => p.id)));
+    if (expectedPhotoIds.size !== storedPhotoIds.size) return false;
+    for (const id of expectedPhotoIds) {
+      if (!storedPhotoIds.has(id)) return false;
+    }
     return true;
   } catch {
     return false;
