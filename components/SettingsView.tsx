@@ -18,17 +18,17 @@ export default function SettingsView() {
     <>
       <div className="card notice">
           <h3 style={{ marginTop: 0 }}>Legacy Herd Recovery (read-only discovery)</h3>
-          <p>HerdLook checks older local storage without changing it. Recovery is offered only when the current herd is empty.</p>
+          <p>HerdLook checks older local storage without changing it. Recovery can add missing data even when the current herd is partially populated.</p>
           <p><strong>Current data:</strong> {data.animals.length} animals, {data.records.length} records, {data.animals.reduce((n, a) => n + (a.photos?.length || 0), 0)} photos</p>
           {recoverySources.map(source => (
             <p key={source.source}>
               <strong>{source.source}</strong>: {source.counts.animals} animals, {source.counts.records} records, {source.counts.photos} photos — {source.counts.animals || source.counts.records ? "Recovery available" : "No herd data found"}
             </p>
           ))}
-          {recoverySources.some(source => source.counts.animals || source.counts.records) && !data.animals.length && !data.records.length && (
+          {recoverySources.some(source => source.counts.animals || source.counts.records) && (
             <button className="btn primary" onClick={recoverLegacyHerd}>Recover Legacy Herd</button>
           )}
-          {data.animals.length || data.records.length ? <p><strong>Automatic legacy recovery is disabled because current herd data exists.</strong></p> : null}
+          <p className="muted">Recovery is additive and preserves existing rows.</p>
       </div>
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Demo Data</h3>

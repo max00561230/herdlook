@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { countData, hasMeaningfulData, normalizeAppData, parseBackupText, selectLegacyRecovery } from "./recovery";
+import { countData, hasMeaningfulData, mergeMissingData, normalizeAppData, parseBackupText, selectLegacyRecovery } from "./recovery";
 
 const animal = { id: "a1", photos: [{ id: "p1" }, { id: "p2" }] };
 const record = { id: "r1", animalId: "a1" };
@@ -163,4 +163,26 @@ test("selects legacy data only when the current store is empty", () => {
   const legacy = { source: "IndexedDB:herdlook", data: normalizeAppData({ animals: [animal], records: [record] }) };
   assert.equal(selectLegacyRecovery(normalizeAppData({ animals: [], records: [] }), [legacy])?.source, "IndexedDB:herdlook");
   assert.equal(selectLegacyRecovery(normalizeAppData({ animals: [animal], records: [] }), [legacy]), null);
+});
+
+test("merges missing historical records into a populated datastore without duplicates", () => {
+  const weaned = Array.from({ length: 16 }, (_, index) => ({
+    id: `wean-${index}`, animalId: `a${index}`, type: "Weaned", categoryId: "custom-record-weaned",
+    date: "2026-11-21", followUp: "", details: "Weaned 11/21/2026 — Weight range 290–360", createdAt: "",
+  }));
+  const incoming = normalizeAppData({ animals: Array.from({ length: 67 }, (_, index) => ({ id: `a${index}`, code: String(280 + index), tag: String(280 + index), photos: [] })), records: weaned, profile: { farmName: "Delmar Farm" }, recordCategories: [{ id: "custom-record-weaned", name: "Weaned" }] })!;
+  const partial = normalizeAppData({ animals: incoming.animals, records: [], profile: { farmName: "Newer Farm" } })!;
+  const merged = mergeMissingData(partial, incoming);
+  assert.equal(merged.animals.length, 67);
+  assert.equal(merged.records.length, 16);
+  assert.equal(merged.profile.farmName, "Newer Farm");
+  const twice = mergeMissingData(merged, incoming);
+  assert.equal(twice.records.length, 16);
+});
+
+test("hydrates missing photo payloads without replacing an existing photo", () => {
+  const incoming = normalizeAppData({ animals: [{ id: "a1", code: "303", tag: "303", photos: [{ id: "p1", src: "data:image/jpeg;base64,REAL" }] }], records: [] })!;
+  const partial = normalizeAppData({ animals: [{ id: "a1", code: "303", tag: "303", photos: [{ id: "p1", src: "" }] }], records: [] })!;
+  const merged = mergeMissingData(partial, incoming);
+  assert.equal(merged.animals[0].photos[0].src, "data:image/jpeg;base64,REAL");
 });

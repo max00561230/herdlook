@@ -3,9 +3,9 @@
 import { createContext, useContext, useState, useEffect, useRef, ReactNode } from "react";
 import { AppData, Animal, Record, RecordCategory, ViewName } from "@/lib/types";
 import { blankData } from "@/lib/db";
-import { uid, today, animalLabel, escapeHtml, importBackup, fileToDataUrl, buildImageSignature, compareSignatures, loadData, saveData, discoverLegacyData, LegacyDataSource } from "@/lib/db";
+import { uid, today, animalLabel, escapeHtml, importBackupForMerge, fileToDataUrl, buildImageSignature, compareSignatures, loadData, saveData, discoverLegacyData, LegacyDataSource } from "@/lib/db";
 import { activeRecordCategories, BUILT_IN_RECORD_CATEGORIES, lookupRecords, recordCategories, RecordLookupMatch } from "@/lib/recordLookup";
-import { hasMeaningfulData } from "@/lib/recovery";
+import { mergeMissingData } from "@/lib/recovery";
 
 export interface AppContextType {
   data: AppData;
@@ -288,11 +288,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const handleImportBackup = async () => {
     const file = importFileRef.current?.files?.[0];
     if (!file) { alert("Choose a backup file first."); return; }
-    if (hasMeaningfulData(data)) {
-      alert("Current herd data exists. Import is disabled to protect it. Export a backup first or use an empty recovery environment.");
-      return;
-    }
-    const result = await importBackup(file);
+    const result = await importBackupForMerge(file, data);
     if (result) { save(result, "Backup imported"); setLocked(false); }
   };
   const saveDocument = async () => { const file = docFileRef.current?.files?.[0]; if (!file) { alert("Choose a file."); return; } if (!documentTitle.trim()) { alert("Enter a title."); return; } const src = await fileToDataUrl(file); save({ ...data, documents: [...data.documents, { id: uid(), title: documentTitle, type: documentType, animalId: documentAnimalId, fileName: file.name, mimeType: file.type || "application/octet-stream", src, notes: documentNotes, createdAt: new Date().toISOString() }] }, "Document saved"); setDocumentTitle(""); setDocumentType("Vet / Health"); setDocumentAnimalId(""); setDocumentNotes(""); };
@@ -306,11 +302,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const seedDemo = () => { if (!confirm("Load demo herd data?")) return; const cowId = uid(), horseId = uid(); save({ ...data, animals: [...data.animals, { id: cowId, code: "Cow #17", name: "Maple", species: "Cattle", breed: "Angus Cross", sex: "Female", dob: "2023-04-15", tag: "RFID-0017", location: "North Pasture", markings: "Black cow with small white forehead mark. Yellow left ear tag.", photos: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }, { id: horseId, code: "H-024", name: "Daisy", species: "Horse", breed: "Quarter Horse", sex: "Mare", dob: "2018", tag: "Microchip-7781", location: "Barn 2", markings: "Chestnut mare with white blaze and two rear socks.", photos: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }], records: [...data.records, { id: uid(), animalId: cowId, type: "Health", date: today(), followUp: "", details: "Routine health check. No issues noted.", createdAt: new Date().toISOString() }, { id: uid(), animalId: horseId, type: "Weight", date: today(), followUp: "", details: "Estimated 1,050 lb by tape. Good body condition.", createdAt: new Date().toISOString() }], profile: { ownerName: "Demo Owner", farmName: "HerdLook Demo Farm", ownerPhone: "(555) 010-1234", ownerEmail: "owner@example.com", farmAddress: "100 Pasture Road, Demo, NC", farmType: "Cattle and horses", vetInfo: "Demo Veterinary Clinic", farmNotes: "Sample data for testing only." }, locations: [...data.locations, { id: uid(), name: "North Pasture", type: "Pasture", lat: "", lng: "", notes: "Primary cattle pasture.", createdAt: new Date().toISOString() }, { id: uid(), name: "Barn 2", type: "Barn", lat: "", lng: "", notes: "Horse stalls.", createdAt: new Date().toISOString() }] }, "Demo data loaded"); };
   const clearData = () => { if (!confirm("Clear all HerdLook data?")) return; save({ ...blankData, security: { pin: "" } }, "All data cleared"); setLocked(false); };
   const recoverLegacyHerd = async () => {
-    if (data.animals.length || data.records.length) {
-      setToast("Current herd data is present; no legacy data was copied.");
-      setTimeout(() => setToast(""), 3000);
-      return;
-    }
     const sources = await discoverLegacyData();
     const candidate = sources.find(source => source.data && (source.data.animals.length || source.data.records.length));
     if (!candidate?.data) {
@@ -318,8 +309,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setTimeout(() => setToast(""), 3000);
       return;
     }
-    await saveData(candidate.data);
-    setData(candidate.data);
+    const merged = mergeMissingData(data, candidate.data);
+    await saveData(merged);
+    setData(merged);
     setRecoverySources(sources);
     setToast(`Recovered ${candidate.data.animals.length} animals from ${candidate.source}.`);
     setTimeout(() => setToast(""), 3500);

@@ -90,8 +90,8 @@ export default function PrivacyView() {
       <div className="card">
         <h3>Import Backup</h3>
         <p>
-          Restore your data from a previously exported backup file. <strong>This will replace all
-          current data</strong> on this device.
+          Recover missing data from a previously exported backup file. Existing data is preserved;
+          only missing animals, records, photos, documents, locations, and categories are added.
         </p>
         <div className="field">
           <label>Choose backup file</label>
@@ -102,7 +102,7 @@ export default function PrivacyView() {
           />
         </div>
         <button className="btn primary" onClick={handleImportBackup}>
-          Import Backup
+          Recover Missing Data
         </button>
       </div>
 

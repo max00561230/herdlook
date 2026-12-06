@@ -1,5 +1,5 @@
 import { Animal, AppData } from "./types";
-import { countData, normalizeAppData, parseBackupText, BackupParseResult, DataCounts, BackupPhotoMode, BackupManifest, hasMeaningfulData, selectLegacyRecovery } from "./recovery";
+import { countData, normalizeAppData, parseBackupText, BackupParseResult, DataCounts, BackupPhotoMode, BackupManifest, hasMeaningfulData, selectLegacyRecovery, mergeMissingData } from "./recovery";
 import { APP_VERSION, BUILD_ID } from "./version";
 
 const DB_NAME = "herdlook_db";
@@ -315,6 +315,21 @@ export async function importBackup(file: File): Promise<AppData | null> {
   ].join("\n"));
   if (!confirm("Import this validated backup? It will replace the current local HerdLook data.")) return null;
   return result.data;
+}
+
+export async function importBackupForMerge(file: File, current: AppData): Promise<AppData | null> {
+  const text = await file.text();
+  const result = parseBackupText(text);
+  if (!result.ok) {
+    alert(`This HerdLook backup could not be read.\nFormat: ${result.format}\nVersion: ${result.version}\nReason: ${result.reason}`);
+    return null;
+  }
+  const merged = mergeMissingData(current, result.data);
+  const before = countData(current);
+  const after = countData(merged);
+  alert(["HERDLOOK RECOVERY VALIDATION", `Current: ${before.animals} animals, ${before.records} records, ${before.photos} photos`, `Recovered: ${after.animals - before.animals} animals, ${after.records - before.records} records, ${after.photos - before.photos} photos`, `Result: ${after.animals} animals, ${after.records} records, ${after.photos} photos`, "Existing rows are preserved; only missing rows and photo payloads will be added.", "Validation: PASS"].join("\n"));
+  if (!confirm("Merge only missing data from this validated backup? Existing data will be preserved.")) return null;
+  return merged;
 }
 
 export function formatBytes(bytes: number): string {

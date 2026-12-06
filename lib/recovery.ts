@@ -253,3 +253,66 @@ export function selectLegacyRecovery(current: AppData | null, sources: RecoveryS
   if (hasMeaningfulData(current)) return null;
   return sources.find(source => hasMeaningfulData(source.data)) ?? null;
 }
+
+const normalizedIdentity = (value: unknown) => String(value ?? "").trim().toLowerCase();
+
+/** Add only absent rows and photo payloads; existing current rows always win. */
+export function mergeMissingData(current: AppData, incoming: AppData): AppData {
+  const animals = [...current.animals];
+  const byId = new Map(animals.map(animal => [animal.id, animal]));
+  const byIdentity = new Map<string, typeof animals[number]>();
+  animals.forEach(animal => {
+    const identity = normalizedIdentity(animal.tag) || normalizedIdentity(animal.code);
+    if (identity) byIdentity.set(identity, animal);
+  });
+  const animalIdMap = new Map<string, string>();
+  incoming.animals.forEach(source => {
+    const identity = normalizedIdentity(source.tag) || normalizedIdentity(source.code);
+    const existing = byId.get(source.id) || byIdentity.get(identity);
+    if (!existing) {
+      animals.push(source); byId.set(source.id, source); if (identity) byIdentity.set(identity, source);
+      animalIdMap.set(source.id, source.id); return;
+    }
+    animalIdMap.set(source.id, existing.id);
+    const photos = [...(existing.photos || [])];
+    const photoIndexes = new Map(photos.map((photo, index) => [photo.id, index]));
+    let photosChanged = false;
+    (source.photos || []).forEach(photo => {
+      const index = photoIndexes.get(photo.id);
+      if (index === undefined) { photos.push(photo); photosChanged = true; }
+      else if (!photos[index].src && photo.src) { photos[index] = { ...photos[index], src: photo.src, signature: photo.signature || null }; photosChanged = true; }
+    });
+    if (photosChanged) {
+      const index = animals.findIndex(animal => animal.id === existing.id);
+      animals[index] = { ...existing, photos };
+      byId.set(existing.id, animals[index]);
+    }
+  });
+
+  const records = [...current.records];
+  const recordIds = new Set(records.map(record => record.id));
+  const recordKeys = new Set(records.map(record => [record.animalId, record.type, record.date, record.details].join("\u0000")));
+  incoming.records.forEach(record => {
+    const animalId = animalIdMap.get(record.animalId) || record.animalId;
+    const key = [animalId, record.type, record.date, record.details].join("\u0000");
+    if (!recordIds.has(record.id) && !recordKeys.has(key)) {
+      records.push({ ...record, animalId }); recordIds.add(record.id); recordKeys.add(key);
+    }
+  });
+  const mergeById = <T extends { id: string }>(existing: T[], additions: T[] | undefined): T[] => {
+    const result = [...existing]; const ids = new Set(result.map(item => item.id));
+    (additions || []).forEach(item => { if (!ids.has(item.id)) { result.push(item); ids.add(item.id); } });
+    return result;
+  };
+  const profile = { ...current.profile };
+  (Object.keys(incoming.profile) as Array<keyof typeof incoming.profile>).forEach(key => {
+    if (!String(profile[key] ?? "").trim() && incoming.profile[key] !== undefined) profile[key] = incoming.profile[key] as never;
+  });
+  return {
+    ...current, animals, records, profile,
+    documents: mergeById(current.documents, incoming.documents),
+    locations: mergeById(current.locations, incoming.locations),
+    recordCategories: mergeById(current.recordCategories || [], incoming.recordCategories),
+    groupRecords: mergeById((current.groupRecords || []) as Array<{ id: string }>, (incoming.groupRecords || []) as Array<{ id: string }>),
+  };
+}
