@@ -36,14 +36,21 @@ export interface RecordLookupMatch {
 
 const clean = (value: unknown) => String(value ?? "").trim();
 const key = (value: unknown) => clean(value).toLowerCase().replace(/[\s_/-]+/g, "");
+const isStructuredWeaningType = (value: unknown) => {
+  const normalized = key(value);
+  return normalized === "weaned" || normalized === "weaning";
+};
+const isWeaningCategoryLabel = (value: unknown) => isStructuredWeaningType(value);
 
 export function recordCategoryId(record: LooseRecord): string {
-  if (!clean(record.categoryId) && (clean(record.weanDate) || clean(record.weaningDate))) return "weaning";
+  // The structured record type is authoritative. Historical records may retain
+  // a custom category ID, but must still be found by the built-in Weaning lookup.
+  if (isStructuredWeaningType(record.type || record.recordType)) return "weaning";
   return clean(record.categoryId) || key(record.type || record.recordType || record.categoryName);
 }
 
 export function recordCategoryName(record: LooseRecord): string {
-  if (clean(record.weanDate) || clean(record.weaningDate)) return "Weaning";
+  if (isStructuredWeaningType(record.type || record.recordType)) return "Weaning";
   return clean(record.categoryName) || clean(record.type || record.recordType) || "Uncategorized";
 }
 
@@ -67,7 +74,7 @@ export function recordAnimalIds(record: LooseRecord): string[] {
 export function recordCategories(records: Record[], custom: RecordCategory[] = []): RecordCategory[] {
   const result = new Map<string, RecordCategory>();
   [...BUILT_IN_RECORD_CATEGORIES, ...custom].forEach(category => {
-    const id = clean(category.id) || key(category.name);
+    const id = isWeaningCategoryLabel(category.name) ? "weaning" : clean(category.id) || key(category.name);
     if (id && !result.has(id)) result.set(id, { ...category, id });
   });
   records.forEach(record => {

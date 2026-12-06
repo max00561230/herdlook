@@ -20,17 +20,17 @@ const animals: Animal[] = Array.from({ length: 16 }, (_, index) => ({
 }));
 
 const weaningRecords: Record[] = [
-  ...animals.map(animal => ({ id: "wean-" + animal.id, animalId: animal.id, type: "Weaning", date: "2026-11-21", followUp: "", details: "", createdAt: "" })),
+  ...animals.map(animal => ({ id: "wean-" + animal.id, animalId: animal.id, type: "Weaned", categoryId: "custom-record-84038f46-53b7-4b08-a6e7-907483c9aa52", date: "2026-11-21", followUp: "", details: "Weaned 11/21/2026 — Weight range 290–360", createdAt: "" } as Record)),
   { id: "legacy-303", animalId: "303", type: "Note", weanDate: "11/21/2026", date: "", followUp: "", details: "Legacy duplicate note", createdAt: "" } as Record,
   { id: "legacy-304", animalId: "304", type: "Note", weaningDate: "2026-11-21", date: "", followUp: "", details: "Legacy duplicate note", createdAt: "" } as Record,
 ];
 
-test("same-day Weaning lookup returns 16 unique animals from 18 matching records", () => {
+test("same-day Weaned lookup accepts custom category IDs and excludes Note duplicates", () => {
   const matches = lookupRecords(animals, weaningRecords, "weaning", "2026-11-21", "2026-11-21");
   assert.equal(matches.length, 16);
-  assert.equal(matches.reduce((count, match) => count + match.records.length, 0), 18);
-  assert.equal(matches.find(match => match.animal.id === "303")?.records.length, 2);
-  assert.equal(matches.find(match => match.animal.id === "304")?.records.length, 2);
+  assert.equal(matches.reduce((count, match) => count + match.records.length, 0), 16);
+  assert.equal(matches.find(match => match.animal.id === "303")?.records.length, 1);
+  assert.equal(matches.find(match => match.animal.id === "304")?.records.length, 1);
 });
 
 test("supports from-only, to-only, custom stable categories, and group animal IDs", () => {
@@ -52,4 +52,13 @@ test("categories include built-ins, active custom categories, and record-discove
   assert.ok(categories.some(category => category.id === "vaccination"));
   assert.ok(categories.some(category => category.id === "hoof-trim" && category.name === "Hoof Trim"));
   assert.ok(categories.some(category => category.name === "Imported Vaccination"));
+});
+
+test("a custom Weaned category is normalized to the built-in lookup category", () => {
+  const categories = recordCategories(
+    [{ id: "1", animalId: "300", type: "Weaned", categoryId: "custom-record-84038f46-53b7-4b08-a6e7-907483c9aa52", date: "2026-11-21", followUp: "", details: "", createdAt: "" } as Record],
+    [{ id: "custom-record-84038f46-53b7-4b08-a6e7-907483c9aa52", name: "Weaned", active: true }],
+  );
+  assert.equal(categories.filter(category => category.id === "weaning").length, 1);
+  assert.equal(categories.find(category => category.id === "weaning")?.name, "Weaning");
 });
