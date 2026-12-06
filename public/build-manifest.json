@@ -1,6 +1,6 @@
 {
   "app": "HerdLook",
-  "version": "HLv1.13",
-  "build": "JRT-HL-20261206-V1-13-CROSS-DEVICE-BACKUP",
+  "version": "HLv1.13.1",
+  "build": "JRT-HL-20261206-V1-13-1-MOBILE-BACKUP-COMPLETE",
   "feature": "Cross-device portable backups with photo-size presets"
 }

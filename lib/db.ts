@@ -168,7 +168,7 @@ export function escapeHtml(s: string = ""): string {
 
 const PHOTO_PRESETS: Record<Exclude<BackupPhotoMode, "original" | "none">, { longEdge: number; quality: number }> = {
   "mobile-optimized": { longEdge: 1800, quality: 0.82 },
-  compact: { longEdge: 1200, quality: 0.72 },
+  compact: { longEdge: 1280, quality: 0.62 },
 };
 
 function photoCount(data: AppData): number { return data.animals.reduce((n, a) => n + (a.photos?.length || 0), 0); }
@@ -179,14 +179,23 @@ async function optimizePhoto(src: string, preset: { longEdge: number; quality: n
     const img = new Image();
     img.onload = () => {
       const scale = Math.min(1, preset.longEdge / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
-      if (scale === 1) { resolve(src); return; }
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
       canvas.height = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
       const ctx = canvas.getContext("2d");
       if (!ctx) { resolve(src); return; }
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL("image/jpeg", preset.quality));
+      // Dimensions alone are not a reliable proxy for backup size. Many of the
+      // real owner photos are already under the long-edge limit but still carry
+      // large JPEG payloads. Always try a fresh encoding, then keep the source
+      // when the browser cannot make it smaller. Every export starts from the
+      // stored source because prepareBackupData clones the original data.
+      const candidate = canvas.toDataURL("image/jpeg", preset.quality);
+      const encodedBytes = (value: string): number => {
+        const comma = value.indexOf(",");
+        return comma < 0 ? value.length : Math.ceil((value.length - comma - 1) * 3 / 4);
+      };
+      resolve(encodedBytes(candidate) < encodedBytes(src) ? candidate : src);
       canvas.width = 1; canvas.height = 1;
     };
     img.onerror = () => resolve(src);

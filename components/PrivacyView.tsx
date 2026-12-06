@@ -5,12 +5,29 @@ import { estimateBackupSize, exportBackup, formatBytes } from "@/lib/db";
 import { BackupPhotoMode } from "@/lib/recovery";
 import { useEffect, useState } from "react";
 
+const PHOTO_MODES: BackupPhotoMode[] = ["original", "mobile-optimized", "compact"];
+
+function reductionPercent(full: number | null, value: number | null): string {
+  if (!full || value === null || value >= full) return "0% reduction";
+  return `${Math.round((1 - value / full) * 100)}% reduction`;
+}
+
 export default function PrivacyView() {
   const { data, handleImportBackup, importFileRef } = useApp();
   const [mode, setMode] = useState<BackupPhotoMode>("mobile-optimized");
-  const [estimate, setEstimate] = useState<number | null>(null);
+  const [estimates, setEstimates] = useState<Record<string, number | null>>({});
   const [busy, setBusy] = useState(false);
-  useEffect(() => { let active = true; estimateBackupSize(data, mode).then(size => { if (active) setEstimate(size); }); return () => { active = false; }; }, [data, mode]);
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const next: Record<string, number | null> = {};
+      for (const photoMode of PHOTO_MODES) {
+        next[photoMode] = await estimateBackupSize(data, photoMode);
+        if (active) setEstimates({ ...next });
+      }
+    })();
+    return () => { active = false; };
+  }, [data]);
   const exportSelected = async () => { setBusy(true); try { await exportBackup(data, mode); } finally { setBusy(false); } };
   const counts = `${data.animals.length} animals, ${data.records.length} records, ${data.animals.reduce((n, a) => n + (a.photos?.length || 0), 0)} photos`;
 
@@ -60,9 +77,13 @@ export default function PrivacyView() {
             <option value="none">Data Only — No Photos</option>
           </select>
         </div>
-        <p className="muted">{mode === "none" ? "Photos are intentionally excluded." : "All photos are included. Photo resolution may be reduced to decrease backup size."}</p>
-        <p><strong>Estimated backup size:</strong> {estimate === null ? "Calculating…" : formatBytes(estimate)}</p>
-        {estimate && estimate > 50 * 1024 * 1024 && <div className="notice">This backup may be large for a mobile device. Mobile Backup — Optimized Photos is recommended. All animals, records, and photos will still be included.</div>}
+        <p className="muted">{mode === "none" ? "Photos are intentionally excluded." : "All photos are included. Photo encoding and resolution may be reduced to decrease backup size."}</p>
+        <ul className="muted" style={{ margin: "8px 0", paddingLeft: 20 }}>
+          <li>Full Backup — Original Photos: {estimates.original == null ? "Calculating…" : formatBytes(estimates.original)}{estimates.original ? ` (${reductionPercent(estimates.original, estimates.original)})` : ""}</li>
+          <li>Mobile Backup — Optimized Photos: {estimates["mobile-optimized"] == null ? "Calculating…" : formatBytes(estimates["mobile-optimized"])}{estimates["mobile-optimized"] ? ` (${reductionPercent(estimates.original ?? null, estimates["mobile-optimized"])})` : ""}</li>
+          <li>Compact Backup — Smaller Photos: {estimates.compact == null ? "Calculating…" : formatBytes(estimates.compact)}{estimates.compact ? ` (${reductionPercent(estimates.original ?? null, estimates.compact)})` : ""}</li>
+        </ul>
+        {estimates[mode] && estimates[mode]! > 50 * 1024 * 1024 && <div className="notice">This backup may be large for a mobile device. Mobile Backup — Optimized Photos is recommended. All animals, records, and photos will still be included.</div>}
         <button className="btn primary" disabled={busy} onClick={exportSelected}>{busy ? "Preparing backup…" : "Create Selected Backup (.herdlook)"}</button>
       </div>
 
