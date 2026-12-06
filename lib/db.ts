@@ -1,5 +1,6 @@
 import { Animal, AppData } from "./types";
-import { countData, normalizeAppData, parseBackupText, BackupParseResult, DataCounts } from "./recovery";
+import { countData, normalizeAppData, parseBackupText, BackupParseResult, DataCounts, BackupPhotoMode, BackupManifest } from "./recovery";
+import { APP_VERSION, BUILD_ID } from "./version";
 
 const DB_NAME = "herdlook_db";
 const DB_VERSION = 1;
@@ -165,24 +166,90 @@ export function escapeHtml(s: string = ""): string {
   }[m]!));
 }
 
-export function exportBackup(data: AppData): void {
+const PHOTO_PRESETS: Record<Exclude<BackupPhotoMode, "original" | "none">, { longEdge: number; quality: number }> = {
+  "mobile-optimized": { longEdge: 1800, quality: 0.82 },
+  compact: { longEdge: 1200, quality: 0.72 },
+};
+
+function photoCount(data: AppData): number { return data.animals.reduce((n, a) => n + (a.photos?.length || 0), 0); }
+
+async function optimizePhoto(src: string, preset: { longEdge: number; quality: number }): Promise<string> {
+  if (!src.startsWith("data:image/")) return src;
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, preset.longEdge / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      if (scale === 1) { resolve(src); return; }
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+      canvas.height = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) { resolve(src); return; }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL("image/jpeg", preset.quality));
+      canvas.width = 1; canvas.height = 1;
+    };
+    img.onerror = () => resolve(src);
+    img.src = src;
+  });
+}
+
+async function prepareBackupData(data: AppData, mode: BackupPhotoMode): Promise<AppData> {
+  const copy = structuredClone(data) as AppData;
+  if (mode === "none") {
+    copy.animals = copy.animals.map(animal => ({ ...animal, photos: [] }));
+    return copy;
+  }
+  const preset = mode === "original" ? null : PHOTO_PRESETS[mode];
+  if (!preset) return copy;
+  // Process one photo at a time so original and compressed buffers are not
+  // retained as a second complete herd-sized collection.
+  for (const animal of copy.animals) {
+    for (const photo of animal.photos || []) photo.src = await optimizePhoto(photo.src, preset);
+  }
+  return copy;
+}
+
+function makeManifest(data: AppData, mode: BackupPhotoMode, packageSize?: number): BackupManifest {
+  return {
+    format: "herdlook", formatVersion: 2, backupType: mode === "none" ? "data-only" : "full",
+    createdAt: new Date().toISOString(), appVersion: APP_VERSION, build: BUILD_ID,
+    photoMode: mode, photoCount: mode === "none" ? 0 : photoCount(data),
+    animalCount: data.animals.length, recordCount: data.records.length, packageSize,
+  };
+}
+
+async function saveBackupFile(text: string, filename: string): Promise<void> {
+  const blob = new Blob([text], { type: "application/json;charset=utf-8" });
+  const picker = (window as Window & { showSaveFilePicker?: (options?: unknown) => Promise<{ createWritable: () => Promise<{ write: (data: Blob) => Promise<void>; close: () => Promise<void> }> }> }).showSaveFilePicker;
+  if (picker) {
+    try {
+      const handle = await picker({ suggestedName: filename, types: [{ description: "HerdLook backup", accept: { "application/octet-stream": [".herdlook"] } }] });
+      const writable = await handle.createWritable(); await writable.write(blob); await writable.close(); return;
+    } catch (error) { if ((error as DOMException)?.name === "AbortError") return; }
+  }
+  const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export interface BackupExportResult { manifest: BackupManifest; bytes: number; filename: string; }
+
+export async function estimateBackupSize(data: AppData, mode: BackupPhotoMode): Promise<number> {
+  const prepared = await prepareBackupData(data, mode);
+  const manifest = makeManifest(prepared, mode);
+  return new Blob([JSON.stringify({ manifest, data: prepared })]).size;
+}
+
+export async function exportBackup(data: AppData, mode: BackupPhotoMode): Promise<BackupExportResult> {
+  const prepared = await prepareBackupData(data, mode);
   const stamp = new Date().toISOString().slice(0, 10);
-  const backup = JSON.stringify({
-    app: "HerdLook",
-    version: "1.0.0",
-    exportedAt: new Date().toISOString(),
-    storageMode: "local-only",
-    cloudStorage: false,
-    note: "HerdLook backup — store this file safely.",
-    data,
-  }, null, 2);
-  const blob = new Blob([backup], { type: "application/json;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `herdlook-backup-${stamp}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
+  const draft = { manifest: makeManifest(prepared, mode), data: prepared };
+  const text = JSON.stringify(draft);
+  const manifest = { ...draft.manifest, packageSize: new Blob([text]).size };
+  const finalText = JSON.stringify({ manifest, data: prepared });
+  const filename = `HerdLook-${mode === "original" ? "Full-Original" : mode === "none" ? "Data-Only" : mode === "mobile-optimized" ? "Mobile-Optimized" : "Compact"}-${stamp}.herdlook`;
+  await saveBackupFile(finalText, filename);
+  return { manifest, bytes: new Blob([finalText]).size, filename };
 }
 
 export async function importBackup(file: File): Promise<AppData | null> {
@@ -193,8 +260,13 @@ export async function importBackup(file: File): Promise<AppData | null> {
     return null;
   }
   const counts = countData(result.data);
+  const manifest = result.manifest;
+  if (manifest && (manifest.animalCount !== counts.animals || manifest.recordCount !== counts.records || (manifest.photoMode !== "none" && manifest.photoCount !== counts.photos))) {
+    alert("This backup failed manifest validation: its declared counts do not match its data. No data was changed.");
+    return null;
+  }
   alert([
-    "HERDLOOK BACKUP RECOVERY SUMMARY",
+    "HERDLOOK BACKUP VALIDATION",
     `Filename: ${file.name}`,
     `Format: ${result.format}`,
     `Backup version: ${result.version}`,
@@ -202,6 +274,7 @@ export async function importBackup(file: File): Promise<AppData | null> {
     `Animals: ${counts.animals}`,
     `Records: ${counts.records}`,
     `Photos: ${counts.photos}`,
+    ...(manifest ? [`Photo mode: ${manifest.photoMode}`, `Backup size: ${formatBytes(manifest.packageSize || 0)}`] : []),
     `Documents: ${counts.documents}`,
     `Locations: ${counts.locations}`,
     `Custom categories: ${counts.customCategories}`,
@@ -211,6 +284,12 @@ export async function importBackup(file: File): Promise<AppData | null> {
   ].join("\n"));
   if (!confirm("Import this validated backup? It will replace the current local HerdLook data.")) return null;
   return result.data;
+}
+
+export function formatBytes(bytes: number): string {
+  if (!bytes) return "Not recorded";
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 export function csvDownload(filename: string, rows: string[][]): void {

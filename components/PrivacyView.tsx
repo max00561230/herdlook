@@ -1,10 +1,18 @@
 "use client";
 
 import { useApp } from "./AppContext";
-import { exportBackup } from "@/lib/db";
+import { estimateBackupSize, exportBackup, formatBytes } from "@/lib/db";
+import { BackupPhotoMode } from "@/lib/recovery";
+import { useEffect, useState } from "react";
 
 export default function PrivacyView() {
   const { data, handleImportBackup, importFileRef } = useApp();
+  const [mode, setMode] = useState<BackupPhotoMode>("mobile-optimized");
+  const [estimate, setEstimate] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { let active = true; estimateBackupSize(data, mode).then(size => { if (active) setEstimate(size); }); return () => { active = false; }; }, [data, mode]);
+  const exportSelected = async () => { setBusy(true); try { await exportBackup(data, mode); } finally { setBusy(false); } };
+  const counts = `${data.animals.length} animals, ${data.records.length} records, ${data.animals.reduce((n, a) => n + (a.photos?.length || 0), 0)} photos`;
 
   return (
     <>
@@ -41,12 +49,21 @@ export default function PrivacyView() {
       <div className="card">
         <h3>Export Backup</h3>
         <p>
-          Download a complete backup of all your HerdLook data as a JSON file. Store this file safely
-          — it contains all your records, photos, and documents.
+          All three portable photo backups use the same HerdLook package format and can be restored on
+          desktop, iPhone, iPad, Android, or an installed PWA. {counts}.
         </p>
-        <button className="btn primary" onClick={() => exportBackup(data)}>
-          Export Full Backup (.json)
-        </button>
+        <div className="field"><label>Backup type</label>
+          <select value={mode} onChange={e => setMode(e.target.value as BackupPhotoMode)}>
+            <option value="original">Full Backup — Original Photos</option>
+            <option value="mobile-optimized">Mobile Backup — Optimized Photos</option>
+            <option value="compact">Compact Backup — Smaller Photos</option>
+            <option value="none">Data Only — No Photos</option>
+          </select>
+        </div>
+        <p className="muted">{mode === "none" ? "Photos are intentionally excluded." : "All photos are included. Photo resolution may be reduced to decrease backup size."}</p>
+        <p><strong>Estimated backup size:</strong> {estimate === null ? "Calculating…" : formatBytes(estimate)}</p>
+        {estimate && estimate > 50 * 1024 * 1024 && <div className="notice">This backup may be large for a mobile device. Mobile Backup — Optimized Photos is recommended. All animals, records, and photos will still be included.</div>}
+        <button className="btn primary" disabled={busy} onClick={exportSelected}>{busy ? "Preparing backup…" : "Create Selected Backup (.herdlook)"}</button>
       </div>
 
       <div className="card">

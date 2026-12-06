@@ -7,6 +7,7 @@ export interface BackupParseSuccess {
   format: BackupFormat;
   version: string;
   data: AppData;
+  manifest?: BackupManifest;
 }
 
 export interface BackupParseFailure {
@@ -17,6 +18,23 @@ export interface BackupParseFailure {
 }
 
 export type BackupParseResult = BackupParseSuccess | BackupParseFailure;
+
+export type BackupPhotoMode = "original" | "mobile-optimized" | "compact" | "none";
+
+export interface BackupManifest {
+  format: "herdlook";
+  formatVersion: number;
+  version?: string;
+  backupType: "full" | "data-only";
+  createdAt: string;
+  appVersion?: string;
+  build?: string;
+  photoMode: BackupPhotoMode;
+  photoCount: number;
+  animalCount: number;
+  recordCount: number;
+  packageSize?: number;
+}
 
 const blankProfile: AppData["profile"] = {
   ownerName: "", farmName: "", ownerPhone: "", ownerEmail: "", farmAddress: "",
@@ -114,7 +132,23 @@ function packageCandidates(root: Record<string, unknown>): unknown[] {
     ? recordsFile
     : isObject(recordsFile) && Array.isArray(recordsFile.records) ? recordsFile.records : null;
   if (animals && records) {
-    const combined: Record<string, unknown> = { animals, records };
+    const photoFile = byName(/(^|\/)(photos?|photo-payload)($|\.json$)/i);
+    const photoMap = isObject(photoFile) ? photoFile : {};
+    // Older production packages keep photo bytes in a top-level photos map and
+    // keep only IDs/paths on each animal. Convert that portable representation
+    // to the current local data-url shape during import.
+    const hydratedAnimals = animals.map(raw => {
+      if (!isObject(raw) || !Array.isArray(raw.photos)) return raw;
+      const hydratedPhotos = raw.photos.map(rawPhoto => {
+        if (!isObject(rawPhoto)) return rawPhoto;
+        const photoId = String(rawPhoto.photoId ?? rawPhoto.id ?? "");
+        const payload = isObject(photoMap[photoId]) ? photoMap[photoId] : null;
+        const src = payload && typeof payload.full === "string" ? payload.full : undefined;
+        return src ? { ...rawPhoto, id: photoId, src, angle: String(rawPhoto.angle ?? "Reference"), signature: null, createdAt: String(rawPhoto.createdAt ?? new Date().toISOString()) } : rawPhoto;
+      });
+      return { ...raw, photos: hydratedPhotos };
+    });
+    const combined: Record<string, unknown> = { animals: hydratedAnimals, records };
     const auxiliaryFiles: Array<[string, RegExp]> = [
       ["documents", /(^|\/)(documents?|docs?)\.json$/i],
       ["locations", /(^|\/)(locations?|places?)\.json$/i],
@@ -146,16 +180,16 @@ export function parseBackupText(text: string): BackupParseResult {
     return { ok: false, format: "unknown", version: "unknown", reason: "The backup root must be an object." };
   }
 
-  const manifest = isObject(parsed.manifest) ? parsed.manifest : null;
+  const manifest = isObject(parsed.manifest) ? parsed.manifest as unknown as BackupManifest : undefined;
   const version = String(parsed.version ?? manifest?.version ?? manifest?.formatVersion ?? manifest?.appVersion ?? "unknown");
   const direct = normalizeAppData(parsed);
-  if (direct) return { ok: true, format: "plain-json", version, data: direct };
+  if (direct) return { ok: true, format: manifest ? "packaged-herdlook" : "plain-json", version, data: direct, manifest };
 
   const isPackage = "manifest" in parsed || "files" in parsed;
   if (isPackage) {
     for (const candidate of packageCandidates(parsed)) {
       const data = normalizeAppData(candidate);
-      if (data) return { ok: true, format: "packaged-herdlook", version, data };
+      if (data) return { ok: true, format: "packaged-herdlook", version, data, manifest };
     }
     return {
       ok: false,
