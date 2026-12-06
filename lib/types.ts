@@ -26,6 +26,8 @@ export interface Record {
   id: string;
   animalId: string;
   type: string;
+  /** Stable category link for custom record types and portable backups. */
+  categoryId?: string;
   date: string;
   followUp: string;
   details: string;
@@ -36,6 +38,8 @@ export interface RecordCategory {
   id: string;
   name: string;
   active?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface Document {

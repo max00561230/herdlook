@@ -14,6 +14,8 @@ export default function RecordsView() {
     escapeHtml,
     openRecordModal,
     deleteRecord,
+    recordTypeCategories,
+    setRecordTypeManagerOpen,
   } = useApp();
 
   return (
@@ -29,13 +31,11 @@ export default function RecordsView() {
           onChange={(e) => setRecordTypeFilter(e.target.value)}
         >
           <option value="">All types</option>
-          <option>Health</option>
-          <option>Weight</option>
-          <option>Breeding</option>
-          <option>Movement</option>
-          <option>Note</option>
-          <option>Sale/Transfer</option>
+          {recordTypeCategories.map(category => (
+            <option key={category.id} value={category.id}>{category.id === "weaning" ? "Weaned" : category.name}</option>
+          ))}
         </select>
+        <button className="btn" onClick={() => setRecordTypeManagerOpen(true)}>Manage Record Types</button>
         <button className="btn primary" onClick={() => openRecordModal()}>
           + Add Record
         </button>

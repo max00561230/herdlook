@@ -86,6 +86,10 @@ export function recordCategories(records: Record[], custom: RecordCategory[] = [
   return [...result.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+export function activeRecordCategories(records: Record[], custom: RecordCategory[] = []): RecordCategory[] {
+  return recordCategories(records, custom).filter(category => category.active !== false);
+}
+
 export function lookupRecords(
   animals: Animal[],
   records: Record[],

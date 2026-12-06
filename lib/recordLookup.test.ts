@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Animal, Record } from "./types";
-import { lookupRecords, normalizeRecordEventDate, recordCategories } from "./recordLookup";
+import { activeRecordCategories, lookupRecords, normalizeRecordEventDate, recordCategories } from "./recordLookup";
 
 const animals: Animal[] = Array.from({ length: 16 }, (_, index) => ({
   id: String(300 + index),
@@ -61,4 +61,22 @@ test("a custom Weaned category is normalized to the built-in lookup category", (
   );
   assert.equal(categories.filter(category => category.id === "weaning").length, 1);
   assert.equal(categories.find(category => category.id === "weaning")?.name, "Weaning");
+});
+
+test("active category lists hide inactive custom types while lookup preserves them", () => {
+  const custom = [
+    { id: "custom-record-pregnancy-check", name: "Pregnancy Check", active: false },
+    { id: "custom-record-vaccine", name: "Fall Vaccine", active: true },
+  ];
+  const all = recordCategories([], custom);
+  const active = activeRecordCategories([], custom);
+  assert.equal(all.some(category => category.id === "custom-record-pregnancy-check"), true);
+  assert.equal(active.some(category => category.id === "custom-record-pregnancy-check"), false);
+  assert.equal(active.some(category => category.id === "custom-record-vaccine"), true);
+});
+
+test("custom record category IDs remain the lookup link after a rename", () => {
+  const animals = [{ id: "303", code: "303", name: "", species: "Cattle", breed: "", sex: "", dob: "", tag: "", location: "", markings: "", photos: [], createdAt: "", updatedAt: "" } as Animal];
+  const records = [{ id: "r1", animalId: "303", type: "Fall Vaccination", categoryId: "custom-record-vaccine", date: "2026-11-21", followUp: "", details: "", createdAt: "" } as Record];
+  assert.equal(lookupRecords(animals, records, "custom-record-vaccine", "2026-11-21", "2026-11-21").length, 1);
 });

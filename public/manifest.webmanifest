@@ -1,8 +1,8 @@
 {
   "name": "HerdLook",
   "short_name": "HerdLook",
-  "version": "HLv1.13.2",
-  "build": "JRT-HL-20261206-V1-13-2-QUICK-LOOKUP-WEANING-FIX",
+  "version": "HLv1.13.3",
+  "build": "JRT-HL-20261206-V1-13-3-RECORD-TYPE-MANAGEMENT",
   "description": "Camera-assisted herd management. Local data storage by default.",
   "start_url": "./",
   "display": "standalone",

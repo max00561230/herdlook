@@ -1,10 +1,10 @@
 "use client";
 
 import { createContext, useContext, useState, useEffect, useRef, ReactNode } from "react";
-import { AppData, Animal, Record, ViewName } from "@/lib/types";
+import { AppData, Animal, Record, RecordCategory, ViewName } from "@/lib/types";
 import { blankData } from "@/lib/db";
 import { uid, today, animalLabel, escapeHtml, importBackup, fileToDataUrl, buildImageSignature, compareSignatures, loadData, saveData, discoverLegacyData, LegacyDataSource } from "@/lib/db";
-import { lookupRecords, recordCategories, RecordLookupMatch } from "@/lib/recordLookup";
+import { activeRecordCategories, BUILT_IN_RECORD_CATEGORIES, lookupRecords, recordCategories, RecordLookupMatch } from "@/lib/recordLookup";
 import { hasMeaningfulData } from "@/lib/recovery";
 
 export interface AppContextType {
@@ -46,6 +46,13 @@ export interface AppContextType {
   recordDate: string; setRecordDate: (v: string) => void;
   recordFollowUp: string; setRecordFollowUp: (v: string) => void;
   recordDetails: string; setRecordDetails: (v: string) => void;
+  recordTypeCategories: RecordCategory[];
+  allRecordTypeCategories: RecordCategory[];
+  recordTypeManagerOpen: boolean;
+  setRecordTypeManagerOpen: (v: boolean) => void;
+  createRecordCategory: () => void;
+  renameRecordCategory: (id: string) => void;
+  setRecordCategoryActive: (id: string, active: boolean) => void;
   openRecordModal: (aId?: string) => void;
   saveRecord: () => void;
   deleteRecord: (id: string) => void;
@@ -162,6 +169,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [recordDate, setRecordDate] = useState(today());
   const [recordFollowUp, setRecordFollowUp] = useState("");
   const [recordDetails, setRecordDetails] = useState("");
+  const [recordTypeManagerOpen, setRecordTypeManagerOpen] = useState(false);
 
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [selectedAnimalId, setSelectedAnimalId] = useState<string | null>(null);
@@ -224,8 +232,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const photoCount = data.animals.reduce((n, a) => n + (a.photos?.length || 0), 0);
   const dueSoon = data.records.filter(r => { if (!r.followUp) return false; const diff = (new Date(r.followUp).getTime() - new Date(today()).getTime()) / 86400000; return diff >= 0 && diff <= 14; }).length;
   const filteredAnimals = data.animals.filter(a => { const hay = [a.code, a.name, a.species, a.breed, a.sex, a.dob, a.tag, a.location, a.markings].join(" ").toLowerCase(); return (!herdSearch || hay.includes(herdSearch.toLowerCase())) && (!speciesFilter || a.species === speciesFilter); });
-  const filteredRecords = data.records.slice().reverse().filter(r => { const a = data.animals.find(x => x.id === r.animalId); const hay = [r.type, r.date, r.followUp, r.details, a ? animalLabel(a) : ""].join(" ").toLowerCase(); return (!recordSearch || hay.includes(recordSearch.toLowerCase())) && (!recordTypeFilter || r.type === recordTypeFilter); });
-  const recordLookupCategories = recordCategories(data.records, data.recordCategories || []);
+  const filteredRecords = data.records.slice().reverse().filter(r => { const a = data.animals.find(x => x.id === r.animalId); const hay = [r.type, r.date, r.followUp, r.details, a ? animalLabel(a) : ""].join(" ").toLowerCase(); const categoryId = r.type.toLowerCase() === "weaned" || r.type.toLowerCase() === "weaning" ? "weaning" : r.categoryId || r.type.toLowerCase().replace(/[\s_/-]+/g, ""); return (!recordSearch || hay.includes(recordSearch.toLowerCase())) && (!recordTypeFilter || categoryId === recordTypeFilter); });
+  const allRecordTypeCategories = recordCategories(data.records, data.recordCategories || []);
+  const recordTypeCategories = activeRecordCategories(data.records, data.recordCategories || []);
   const recordLookupError = recordLookupFrom && recordLookupTo && recordLookupFrom > recordLookupTo
     ? "The From date cannot be later than the To date."
     : "";
@@ -240,8 +249,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const deleteAnimal = (id: string) => { if (!confirm("Delete this animal and its records?")) return; save({ ...data, animals: data.animals.filter(a => a.id !== id), records: data.records.filter(r => r.animalId !== id) }, "Animal deleted"); };
   const handlePhotoUpload = async (files: FileList | null) => { if (!files) return; const np = [...tempPhotos]; for (const file of Array.from(files)) { const src = await fileToDataUrl(file); const signature = await buildImageSignature(src).catch(() => null); np.push({ id: uid(), src, angle: "Reference", signature, createdAt: new Date().toISOString() }); } setTempPhotos(np); };
 
-  const openRecordModal = (aId?: string) => { if (!data.animals.length) { alert("Add an animal first."); return; } setRecordAnimalId(aId || data.animals[0].id); setRecordType("Health"); setRecordDate(today()); setRecordFollowUp(""); setRecordDetails(""); setRecordModalOpen(true); };
-  const saveRecord = () => { save({ ...data, records: [...data.records, { id: uid(), animalId: recordAnimalId, type: recordType, date: recordDate, followUp: recordFollowUp, details: recordDetails, createdAt: new Date().toISOString() }] }, "Record saved"); setRecordModalOpen(false); };
+  const openRecordModal = (aId?: string) => { if (!data.animals.length) { alert("Add an animal first."); return; } setRecordAnimalId(aId || data.animals[0].id); setRecordType("health"); setRecordDate(today()); setRecordFollowUp(""); setRecordDetails(""); setRecordModalOpen(true); };
+  const saveRecord = () => {
+    const category = recordTypeCategories.find(item => item.id === recordType) || recordTypeCategories[0];
+    if (!category) { alert("Create or select a record type first."); return; }
+    const type = category.id === "weaning" ? "Weaned" : category.name;
+    save({ ...data, records: [...data.records, { id: uid(), animalId: recordAnimalId, type, categoryId: category.id, date: recordDate, followUp: recordFollowUp, details: recordDetails, createdAt: new Date().toISOString() }] }, "Record saved"); setRecordModalOpen(false);
+  };
+  const createRecordCategory = () => {
+    const name = window.prompt("New record type name");
+    const trimmed = name?.trim() || "";
+    if (!trimmed) return;
+    if (allRecordTypeCategories.some(category => category.name.trim().toLowerCase() === trimmed.toLowerCase())) { alert("That record type already exists."); return; }
+    const now = new Date().toISOString();
+    const category: RecordCategory = { id: `custom-record-${uid()}`, name: trimmed, active: true, createdAt: now, updatedAt: now };
+    save({ ...data, recordCategories: [...(data.recordCategories || []), category] }, `${trimmed} record type created`);
+  };
+  const renameRecordCategory = (id: string) => {
+    if (BUILT_IN_RECORD_CATEGORIES.some(category => category.id === id)) { alert("Built-in record types are protected."); return; }
+    const existing = (data.recordCategories || []).find(category => category.id === id);
+    if (!existing) return;
+    const name = window.prompt("Rename record type", existing.name);
+    const trimmed = name?.trim() || "";
+    if (!trimmed || trimmed === existing.name) return;
+    if (allRecordTypeCategories.some(category => category.id !== id && category.name.trim().toLowerCase() === trimmed.toLowerCase())) { alert("That record type already exists."); return; }
+    const updatedAt = new Date().toISOString();
+    save({ ...data, recordCategories: (data.recordCategories || []).map(category => category.id === id ? { ...category, name: trimmed, updatedAt } : category) }, `${trimmed} record type renamed`);
+  };
+  const setRecordCategoryActive = (id: string, active: boolean) => {
+    if (BUILT_IN_RECORD_CATEGORIES.some(category => category.id === id)) { alert("Built-in record types are protected."); return; }
+    save({ ...data, recordCategories: (data.recordCategories || []).map(category => category.id === id ? { ...category, active, updatedAt: new Date().toISOString() } : category) }, active ? "Record type reactivated" : "Record type deactivated");
+  };
   const deleteRecord = (id: string) => { if (!confirm("Delete this record?")) return; save({ ...data, records: data.records.filter(r => r.id !== id) }, "Record deleted"); };
   const clearRecordLookup = () => { setRecordLookupCategory(""); setRecordLookupFrom(""); setRecordLookupTo(""); };
 
@@ -291,7 +329,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     data, view, setView, toast, setToast,
     primaryPhoto, animalLabel, escapeHtml,
     animalModalOpen, setAnimalModalOpen, editAnimalId, animalCode, setAnimalCode, animalName, setAnimalName, animalSpecies, setAnimalSpecies, animalBreed, setAnimalBreed, animalSex, setAnimalSex, animalDob, setAnimalDob, animalTag, setAnimalTag, animalLocation, setAnimalLocation, animalMarkings, setAnimalMarkings, tempPhotos, setTempPhotos, photoInputRef, lookupFileRef, resetAnimalForm, openEditAnimal, saveAnimal, deleteAnimal, handlePhotoUpload,
-    recordModalOpen, setRecordModalOpen, recordAnimalId, setRecordAnimalId, recordType, setRecordType, recordDate, setRecordDate, recordFollowUp, setRecordFollowUp, recordDetails, setRecordDetails, openRecordModal, saveRecord, deleteRecord,
+    recordModalOpen, setRecordModalOpen, recordAnimalId, setRecordAnimalId, recordType, setRecordType, recordDate, setRecordDate, recordFollowUp, setRecordFollowUp, recordDetails, setRecordDetails, recordTypeCategories, allRecordTypeCategories, recordTypeManagerOpen, setRecordTypeManagerOpen, createRecordCategory, renameRecordCategory, setRecordCategoryActive, openRecordModal, saveRecord, deleteRecord,
     profileModalOpen, setProfileModalOpen, selectedAnimalId, setSelectedAnimalId, profileTab, setProfileTab, selectedAnimal,
     lookupPreview, matchResults, handleLookup,
     documentTitle, setDocumentTitle, documentType, setDocumentType, documentAnimalId, setDocumentAnimalId, documentNotes, setDocumentNotes, docFileRef, saveDocument, deleteDocument,
@@ -299,7 +337,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ownerName, setOwnerName, farmName, setFarmName, ownerPhone, setOwnerPhone, ownerEmail, setOwnerEmail, farmAddress, setFarmAddress, farmType, setFarmType, vetInfo, setVetInfo, farmNotes, setFarmNotes, saveOwner,
     newPin, setNewPin, confirmPin, setConfirmPin, savePin, seedDemo, clearData, handleImportBackup, importFileRef,
     herdSearch, setHerdSearch, speciesFilter, setSpeciesFilter, filteredAnimals,
-    quickLookupMode, setQuickLookupMode, recordLookupCategory, setRecordLookupCategory, recordLookupFrom, setRecordLookupFrom, recordLookupTo, setRecordLookupTo, recordLookupResults, recordLookupCategories, recordLookupError, clearRecordLookup,
+    quickLookupMode, setQuickLookupMode, recordLookupCategory, setRecordLookupCategory, recordLookupFrom, setRecordLookupFrom, recordLookupTo, setRecordLookupTo, recordLookupResults, recordLookupCategories: allRecordTypeCategories, recordLookupError, clearRecordLookup,
     recordSearch, setRecordSearch, recordTypeFilter, setRecordTypeFilter, filteredRecords,
     photoCount, dueSoon,
     locked, setLocked, pinInput, setPinInput, pinError, setPinError, loading, recoverySources, recoverLegacyHerd,

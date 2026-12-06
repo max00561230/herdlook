@@ -659,6 +659,36 @@ textarea {
   background: var(--panel-2);
 }
 
+.record-type-picker {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.record-type-picker select { flex: 1; }
+
+.record-type-manager { max-width: 720px; }
+
+.record-type-manager-list h4 { margin: 0 0 8px; }
+
+.record-type-manager-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.record-type-manager-row.inactive { opacity: .65; }
+
+.record-type-manager-actions { display: flex; gap: 8px; }
+
+@media (max-width: 640px) {
+  .record-type-picker { flex-direction: column; }
+  .record-type-manager-row { align-items: flex-start; flex-direction: column; }
+}
+
 .record strong { display: block; }
 .record small { color: var(--muted); }
 

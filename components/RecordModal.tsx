@@ -12,6 +12,8 @@ export default function RecordModal() {
     recordDate, setRecordDate,
     recordFollowUp, setRecordFollowUp,
     recordDetails, setRecordDetails,
+    recordTypeCategories,
+    setRecordTypeManagerOpen,
     saveRecord,
   } = useApp();
 
@@ -23,7 +25,7 @@ export default function RecordModal() {
         <div className="modal-head">
           <div>
             <h3>Add Record</h3>
-            <p>Create a health, weight, breeding, movement, or other record</p>
+            <p>Create a record using any active built-in or custom record type.</p>
           </div>
           <button className="btn" onClick={() => setRecordModalOpen(false)}>Close</button>
         </div>
@@ -41,16 +43,15 @@ export default function RecordModal() {
         </div>
 
         <div className="field">
-          <label>Type *</label>
-          <select value={recordType} onChange={e => setRecordType(e.target.value)}>
-            <option>Health</option>
-            <option>Weight</option>
-            <option>Breeding</option>
-            <option>Movement</option>
-            <option>Note</option>
-            <option>Sale</option>
-            <option>Transfer</option>
-          </select>
+          <label>Record Type *</label>
+          <div className="record-type-picker">
+            <select value={recordType} onChange={e => setRecordType(e.target.value)}>
+              {recordTypeCategories.map(category => (
+                <option key={category.id} value={category.id}>{category.id === "weaning" ? "Weaned" : category.name}</option>
+              ))}
+            </select>
+            <button type="button" className="btn" onClick={() => setRecordTypeManagerOpen(true)}>Manage Record Types</button>
+          </div>
         </div>
 
         <div className="field">
