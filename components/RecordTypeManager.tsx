@@ -31,7 +31,7 @@ export default function RecordTypeManager() {
           <h4>Built-in record types</h4>
           {BUILT_IN_RECORD_CATEGORIES.map(category => (
             <div className="record-type-manager-row" key={category.id}>
-              <span>{category.id === "weaning" ? "Weaned" : category.name}</span>
+              <span>{category.name}</span>
               <small className="muted">Protected</small>
             </div>
           ))}

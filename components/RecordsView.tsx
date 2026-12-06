@@ -34,7 +34,7 @@ export default function RecordsView() {
         >
           <option value="">All types</option>
           {recordTypeCategories.map(category => (
-            <option key={category.id} value={category.id}>{category.id === "weaning" ? "Weaned" : category.name}</option>
+            <option key={category.id} value={category.id}>{category.name}</option>
           ))}
         </select>
         <button className="btn" onClick={() => setRecordTypeManagerOpen(true)}>Manage Record Types</button>

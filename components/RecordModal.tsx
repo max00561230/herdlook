@@ -48,7 +48,7 @@ export default function RecordModal() {
           <div className="record-type-picker">
             <select value={recordType} onChange={e => setRecordType(e.target.value)}>
               {recordTypeCategories.map(category => (
-                <option key={category.id} value={category.id}>{category.id === "weaning" ? "Weaned" : category.name}</option>
+                <option key={category.id} value={category.id}>{category.name}</option>
               ))}
             </select>
             <button type="button" className="btn" onClick={() => setRecordTypeManagerOpen(true)}>Manage Record Types</button>

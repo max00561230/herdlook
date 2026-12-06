@@ -16,9 +16,7 @@ export default function ReportsView() {
   const [weaningTo, setWeaningTo] = useState("2026-11-21");
 
   const weaningCategory = recordCategories(data.records, data.recordCategories || [])
-    .find(category => category.name.trim().toLowerCase() === "weaned")
-    || recordCategories(data.records, data.recordCategories || [])
-      .find(category => category.name.trim().toLowerCase() === "weaning");
+    .find(category => category.id === "weaning");
   const weaningError = weaningFrom && weaningTo && weaningFrom > weaningTo
     ? "The From date cannot be later than the To date."
     : "";

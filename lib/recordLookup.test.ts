@@ -60,7 +60,13 @@ test("a custom Weaned category is normalized to the built-in lookup category", (
     [{ id: "custom-record-84038f46-53b7-4b08-a6e7-907483c9aa52", name: "Weaned", active: true }],
   );
   assert.equal(categories.filter(category => category.id === "weaning").length, 1);
-  assert.equal(categories.find(category => category.id === "weaning")?.name, "Weaning");
+  assert.equal(categories.find(category => category.id === "weaning")?.name, "Animal Weaned");
+});
+
+test("the visible Animal Weaned category keeps the historical Weaned storage mapping", () => {
+  const categories = activeRecordCategories([], []);
+  assert.deepEqual(categories.find(category => category.id === "weaning"), { id: "weaning", name: "Animal Weaned" });
+  assert.equal(recordCategories([{ id: "r1", animalId: "303", type: "Weaned", date: "2026-11-21", followUp: "", details: "", createdAt: "" } as Record], []).find(category => category.id === "weaning")?.name, "Animal Weaned");
 });
 
 test("active category lists hide inactive custom types while lookup preserves them", () => {

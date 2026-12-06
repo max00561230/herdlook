@@ -3,7 +3,9 @@ import { Animal, Record, RecordCategory } from "./types";
 export const BUILT_IN_RECORD_CATEGORIES: RecordCategory[] = [
   { id: "health", name: "Health" },
   { id: "vaccination", name: "Vaccination" },
-  { id: "weaning", name: "Weaning" },
+  // Keep the stable lookup/category ID and historical stored type (`Weaned`),
+  // but use one unambiguous label everywhere in the UI.
+  { id: "weaning", name: "Animal Weaned" },
   { id: "weight", name: "Weight" },
   { id: "breeding", name: "Breeding" },
   { id: "pregnancy", name: "Pregnancy" },
@@ -50,7 +52,7 @@ export function recordCategoryId(record: LooseRecord): string {
 }
 
 export function recordCategoryName(record: LooseRecord): string {
-  if (isStructuredWeaningType(record.type || record.recordType)) return "Weaning";
+  if (isStructuredWeaningType(record.type || record.recordType)) return "Animal Weaned";
   return clean(record.categoryName) || clean(record.type || record.recordType) || "Uncategorized";
 }
 
