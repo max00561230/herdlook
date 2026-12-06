@@ -18,6 +18,7 @@ import AnimalModal from "./AnimalModal";
 import RecordModal from "./RecordModal";
 import ProfileModal from "./ProfileModal";
 import RecordTypeManager from "./RecordTypeManager";
+import GroupRecordModal from "./GroupRecordModal";
 
 function AppContent() {
   const { view, setView, toast, setToast, locked, setLocked, pinInput, setPinInput, pinError, setPinError, loading, data } = useApp();
@@ -77,6 +78,7 @@ function AppContent() {
       <RecordModal />
       <ProfileModal />
       <RecordTypeManager />
+      <GroupRecordModal />
     </Shell>
   );
 }

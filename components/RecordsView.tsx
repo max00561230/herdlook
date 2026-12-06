@@ -13,6 +13,8 @@ export default function RecordsView() {
     animalLabel,
     escapeHtml,
     openRecordModal,
+    openEditRecord,
+    openGroupRecordModal,
     deleteRecord,
     recordTypeCategories,
     setRecordTypeManagerOpen,
@@ -39,6 +41,7 @@ export default function RecordsView() {
         <button className="btn primary" onClick={() => openRecordModal()}>
           + Add Record
         </button>
+        <button className="btn" onClick={openGroupRecordModal}>Group Record</button>
       </div>
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Herd Records</h3>
@@ -57,9 +60,10 @@ export default function RecordsView() {
                       {r.followUp ? ' • Follow-up: ' + escapeHtml(r.followUp) : ''}
                     </small>
                   </div>
-                  <button className="btn danger" onClick={() => deleteRecord(r.id)}>
-                    Delete
-                  </button>
+                  <span className="record-actions">
+                    <button className="btn" onClick={() => openEditRecord(r.id)}>Edit</button>
+                    <button className="btn danger" onClick={() => deleteRecord(r.id)}>Delete</button>
+                  </span>
                 </div>
                 <p>{escapeHtml(r.details)}</p>
               </div>

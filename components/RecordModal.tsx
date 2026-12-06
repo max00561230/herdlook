@@ -15,6 +15,7 @@ export default function RecordModal() {
     recordTypeCategories,
     setRecordTypeManagerOpen,
     saveRecord,
+    editRecordId,
   } = useApp();
 
   if (!recordModalOpen) return null;
@@ -24,7 +25,7 @@ export default function RecordModal() {
       <div className="modal-card">
         <div className="modal-head">
           <div>
-            <h3>Add Record</h3>
+            <h3>{editRecordId ? "Edit Record" : "Add Record"}</h3>
             <p>Create a record using any active built-in or custom record type.</p>
           </div>
           <button className="btn" onClick={() => setRecordModalOpen(false)}>Close</button>
@@ -76,7 +77,7 @@ export default function RecordModal() {
 
         <div style={{ marginTop: 16 }}>
           <button className="btn primary" onClick={saveRecord}>
-            Save Record
+            {editRecordId ? "Save Changes" : "Save Record"}
           </button>
         </div>
       </div>

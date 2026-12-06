@@ -683,6 +683,9 @@ textarea {
 .record-type-manager-row.inactive { opacity: .65; }
 
 .record-type-manager-actions { display: flex; gap: 8px; }
+.record-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.group-animal-list { max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+.checkbox-row { display: flex; gap: 8px; align-items: center; padding: 6px 4px; }
 
 @media (max-width: 640px) {
   .record-type-picker { flex-direction: column; }

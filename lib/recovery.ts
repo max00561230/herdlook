@@ -313,6 +313,6 @@ export function mergeMissingData(current: AppData, incoming: AppData): AppData {
     documents: mergeById(current.documents, incoming.documents),
     locations: mergeById(current.locations, incoming.locations),
     recordCategories: mergeById(current.recordCategories || [], incoming.recordCategories),
-    groupRecords: mergeById((current.groupRecords || []) as Array<{ id: string }>, (incoming.groupRecords || []) as Array<{ id: string }>),
+    groupRecords: mergeById(current.groupRecords || [], incoming.groupRecords),
   };
 }

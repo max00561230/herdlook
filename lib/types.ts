@@ -42,6 +42,17 @@ export interface RecordCategory {
   updatedAt?: string;
 }
 
+export interface GroupRecord {
+  id: string;
+  animalIds: string[];
+  type: string;
+  categoryId?: string;
+  date: string;
+  followUp: string;
+  details: string;
+  createdAt: string;
+}
+
 export interface Document {
   id: string;
   title: string;
@@ -89,7 +100,7 @@ export interface AppData {
   security: Security;
   recordCategories?: RecordCategory[];
   /** Preserved when supplied by older/group-record backup formats. */
-  groupRecords?: unknown[];
+  groupRecords?: GroupRecord[];
 }
 
 export type ViewName =
