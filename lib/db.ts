@@ -49,7 +49,12 @@ export async function loadData(): Promise<AppData> {
   // current store and never delete the legacy source after migration.
   const candidate = selectLegacyRecovery(current, await discoverLegacyData());
   if (candidate?.data) {
-    await saveData(candidate.data);
+    try {
+      await saveData(candidate.data);
+    } catch {
+      // Migration save failed — still return the data so the app is usable;
+      // the user will see a save error if they make changes.
+    }
     return candidate.data;
   }
   return current || { ...blankData };
@@ -167,7 +172,32 @@ export async function saveData(data: AppData): Promise<void> {
       db.close();
       reject(request.error);
     };
+    // Also catch transaction-level errors (quota exceeded, abort, etc.)
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error || request.error || new Error("IndexedDB transaction failed"));
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error || new Error("IndexedDB transaction was aborted (possibly storage quota exceeded)"));
+    };
   });
+}
+
+/** Verify that data was actually persisted by reading it back from IndexedDB. */
+export async function verifyPersisted(expected: AppData): Promise<boolean> {
+  try {
+    const stored = await readCurrentData();
+    if (!stored) return false;
+    if (stored.animals.length !== expected.animals.length) return false;
+    if (stored.records.length !== expected.records.length) return false;
+    const expectedPhotoCount = expected.animals.reduce((n, a) => n + (a.photos?.filter(p => p.src && p.src.length > 100).length || 0), 0);
+    const storedPhotoCount = stored.animals.reduce((n, a) => n + (a.photos?.filter(p => p.src && p.src.length > 100).length || 0), 0);
+    if (storedPhotoCount !== expectedPhotoCount) return false;
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function uid(): string {
@@ -284,8 +314,20 @@ export async function exportBackup(data: AppData, mode: BackupPhotoMode): Promis
 }
 
 export async function importBackup(file: File): Promise<AppData | null> {
-  const text = await file.text();
-  const result: BackupParseResult = parseBackupText(text);
+  let text: string;
+  try {
+    text = await file.text();
+  } catch (err) {
+    alert(`Could not read this backup file.\nThe file may be too large for this device's memory, or the file may be corrupted.\nError: ${(err as Error).message}\n\nNo data was changed.`);
+    return null;
+  }
+  let result: BackupParseResult;
+  try {
+    result = parseBackupText(text);
+  } catch (err) {
+    alert(`Could not parse this backup file.\nThe file may be corrupted or in an unrecognized format.\nError: ${(err as Error).message}\n\nNo data was changed.`);
+    return null;
+  }
   if (!result.ok) {
     alert(`This HerdLook backup could not be read.\nFormat: ${result.format}\nVersion: ${result.version}\nReason: ${result.reason}`);
     return null;
@@ -318,8 +360,20 @@ export async function importBackup(file: File): Promise<AppData | null> {
 }
 
 export async function importBackupForMerge(file: File, current: AppData): Promise<AppData | null> {
-  const text = await file.text();
-  const result = parseBackupText(text);
+  let text: string;
+  try {
+    text = await file.text();
+  } catch (err) {
+    alert(`Could not read this backup file.\nThe file may be too large for this device's memory, or the file may be corrupted.\nError: ${(err as Error).message}\n\nNo data was changed.`);
+    return null;
+  }
+  let result: BackupParseResult;
+  try {
+    result = parseBackupText(text);
+  } catch (err) {
+    alert(`Could not parse this backup file.\nThe file may be corrupted or in an unrecognized format.\nError: ${(err as Error).message}\n\nNo data was changed.`);
+    return null;
+  }
   if (!result.ok) {
     alert(`This HerdLook backup could not be read.\nFormat: ${result.format}\nVersion: ${result.version}\nReason: ${result.reason}`);
     return null;

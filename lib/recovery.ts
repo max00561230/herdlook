@@ -307,7 +307,17 @@ export function mergeMissingData(current: AppData, incoming: AppData): AppData {
     (source.photos || []).forEach(photo => {
       const index = photoIndexes.get(photo.id);
       if (index === undefined) { photos.push(photo); photosChanged = true; }
-      else if (!photos[index].src && photo.src) { photos[index] = { ...photos[index], src: photo.src, signature: photo.signature || null }; photosChanged = true; }
+      else if (!photos[index].src && photo.src) {
+        // Hydrate a photo that has no image data
+        photos[index] = { ...photos[index], src: photo.src, signature: photo.signature || null };
+        photosChanged = true;
+      } else if (photo.src && photos[index].src && photo.src.length > photos[index].src.length * 1.5) {
+        // Upgrade to a higher-quality version if the incoming photo is significantly larger
+        // (e.g., replacing a 512px compact photo with the original full-resolution photo).
+        // The 1.5x threshold prevents redundant replacements for near-identical sizes.
+        photos[index] = { ...photos[index], src: photo.src, signature: photo.signature || photos[index].signature || null };
+        photosChanged = true;
+      }
     });
     if (photosChanged) {
       const index = animals.findIndex(animal => animal.id === existing.id);

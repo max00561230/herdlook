@@ -3,7 +3,7 @@
 import { createContext, useContext, useState, useEffect, useRef, ReactNode } from "react";
 import { AppData, Animal, Record, RecordCategory, ViewName, GroupRecord } from "@/lib/types";
 import { blankData } from "@/lib/db";
-import { uid, today, animalLabel, escapeHtml, importBackupForMerge, fileToDataUrl, buildImageSignature, compareSignatures, loadData, saveData, discoverLegacyData, LegacyDataSource } from "@/lib/db";
+import { uid, today, animalLabel, escapeHtml, importBackupForMerge, fileToDataUrl, buildImageSignature, compareSignatures, loadData, saveData, verifyPersisted, discoverLegacyData, LegacyDataSource } from "@/lib/db";
 import { activeRecordCategories, BUILT_IN_RECORD_CATEGORIES, lookupRecords, recordCategories, RecordLookupMatch } from "@/lib/recordLookup";
 import { mergeMissingData } from "@/lib/recovery";
 
@@ -235,16 +235,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const importFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    loadData().then(d => { setData(d); setLoading(false); if (d.security?.pin) setLocked(true); });
-    discoverLegacyData().then(setRecoverySources);
+    loadData()
+      .then(d => { setData(d); setLoading(false); if (d.security?.pin) setLocked(true); })
+      .catch(() => {
+        // If loading fails, start with blank data so the app is still usable
+        setData(blankData);
+        setLoading(false);
+        setToast("Could not load saved data. Starting with empty herd.");
+        setTimeout(() => setToast(""), 5000);
+      });
+    discoverLegacyData().then(setRecoverySources).catch(() => {});
   }, []);
   // These form fields mirror the persisted owner profile when a backup is loaded.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { const p = data.profile; setOwnerName(p.ownerName||""); setFarmName(p.farmName||""); setOwnerPhone(p.ownerPhone||""); setOwnerEmail(p.ownerEmail||""); setFarmAddress(p.farmAddress||""); setFarmType(p.farmType||""); setVetInfo(p.vetInfo||""); setFarmNotes(p.farmNotes||""); }, [data.profile]);
 
   const save = (nd: AppData, msg?: string) => {
+    const previousData = data;
     setData(nd);
-    saveData(nd).then(() => { if (msg) { setToast(msg); setTimeout(() => setToast(""), 2500); } });
+    saveData(nd)
+      .then(() => { if (msg) { setToast(msg); setTimeout(() => setToast(""), 2500); } })
+      .catch((err) => {
+        // Revert to previous data so UI matches what's actually persisted
+        setData(previousData);
+        const reason = (err as Error)?.message || String(err);
+        alert(
+          `SAVE FAILED — your data was NOT saved.\n\n` +
+          `Reason: ${reason}\n\n` +
+          `Your previous data has been restored. Please try again.\n` +
+          `If this keeps happening, export a backup before making further changes.`
+        );
+      });
   };
 
   const primaryPhoto = (a: Animal) => a.photos?.[0]?.src || "";
@@ -336,8 +357,50 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const handleImportBackup = async () => {
     const file = importFileRef.current?.files?.[0];
     if (!file) { alert("Choose a backup file first."); return; }
-    const result = await importBackupForMerge(file, data);
-    if (result) { save(result, "Backup imported"); setLocked(false); }
+    const previousData = data;
+    let result: AppData | null;
+    try {
+      result = await importBackupForMerge(file, data);
+    } catch (err) {
+      const reason = (err as Error)?.message || String(err);
+      alert(
+        `RECOVERY FAILED — an unexpected error occurred.\n\n` +
+        `Error: ${reason}\n\n` +
+        `Your existing data has not been changed.`
+      );
+      return;
+    }
+    if (result) {
+      setData(result);
+      saveData(result)
+        .then(async () => {
+          const verified = await verifyPersisted(result);
+          if (verified) {
+            setToast("Recovery successful — data saved and verified.");
+            setTimeout(() => setToast(""), 3500);
+          } else {
+            // Data was written but verification failed — warn user
+            setToast("Recovery saved but verification incomplete. Please reload to confirm.");
+            setTimeout(() => setToast(""), 5000);
+          }
+          setLocked(false);
+        })
+        .catch((err) => {
+          // Revert UI to previous data since save failed
+          setData(previousData);
+          const reason = (err as Error)?.message || String(err);
+          const isQuota = reason.toLowerCase().includes("quota") || reason.toLowerCase().includes("abort");
+          alert(
+            `RECOVERY FAILED — data was NOT saved to this device.\n\n` +
+            `Reason: ${reason}\n\n` +
+            (isQuota
+              ? `This device may not have enough storage for all the photographs.\n` +
+                `Try the "Data Only" backup (no photos) or a smaller "Compact" backup.\n\n`
+              : ``) +
+            `Your previous data has been restored. No changes were made.`
+          );
+        });
+    }
   };
   const saveDocument = async () => { const file = docFileRef.current?.files?.[0]; if (!file) { alert("Choose a file."); return; } if (!documentTitle.trim()) { alert("Enter a title."); return; } const src = await fileToDataUrl(file); save({ ...data, documents: [...data.documents, { id: uid(), title: documentTitle, type: documentType, animalId: documentAnimalId, fileName: file.name, mimeType: file.type || "application/octet-stream", src, notes: documentNotes, createdAt: new Date().toISOString() }] }, "Document saved"); setDocumentTitle(""); setDocumentType("Vet / Health"); setDocumentAnimalId(""); setDocumentNotes(""); };
   const deleteDocument = (id: string) => { if (!confirm("Delete this document?")) return; save({ ...data, documents: data.documents.filter(d => d.id !== id) }, "Document deleted"); };
@@ -358,11 +421,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
     const merged = mergeMissingData(data, candidate.data);
-    await saveData(merged);
+    const previousData = data;
     setData(merged);
-    setRecoverySources(sources);
-    setToast(`Recovered ${candidate.data.animals.length} animals from ${candidate.source}.`);
-    setTimeout(() => setToast(""), 3500);
+    try {
+      await saveData(merged);
+      setRecoverySources(sources);
+      setToast(`Recovered ${candidate.data.animals.length} animals from ${candidate.source}.`);
+      setTimeout(() => setToast(""), 3500);
+    } catch (err) {
+      setData(previousData);
+      const reason = (err as Error)?.message || String(err);
+      alert(
+        `LEGACY RECOVERY FAILED — data was NOT saved.\n\n` +
+        `Reason: ${reason}\n\n` +
+        `Your previous data has been restored.`
+      );
+    }
   };
 
   const ctx: AppContextType = {

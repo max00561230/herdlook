@@ -215,3 +215,76 @@ test("countData does not count photos without src as viewable photographs", () =
   })!;
   assert.equal(countData(data).photos, 1);
 });
+
+// === Regression tests for silent save failure fix ===
+
+const blankProfile = { ownerName: "", farmName: "", ownerPhone: "", ownerEmail: "", farmAddress: "", farmType: "", vetInfo: "", farmNotes: "" };
+const blankSecurity = { pin: "" };
+
+test("mergeMissingData upgrades compact photo to higher-quality version", () => {
+  // Simulate: current has a compact (small) photo, incoming has the original (large) photo with same ID
+  const current = {
+    animals: [{ id: "a1", tag: "299", code: "", name: "", species: "", breed: "", sex: "", dob: "", location: "", markings: "", createdAt: "", updatedAt: "",
+      photos: [{ id: "photo-1", src: "data:image/jpeg;base64,SMALL", angle: "Reference", signature: null, createdAt: "" }] }],
+    records: [], documents: [], locations: [], profile: blankProfile, security: blankSecurity,
+  } as never;
+  const incoming = {
+    animals: [{ id: "a1", tag: "299", code: "", name: "", species: "", breed: "", sex: "", dob: "", location: "", markings: "", createdAt: "", updatedAt: "",
+      photos: [{ id: "photo-1", src: "data:image/jpeg;base64," + "LARGE".repeat(100), angle: "Reference", signature: null, createdAt: "" }] }],
+    records: [], documents: [], locations: [], profile: blankProfile, security: blankSecurity,
+  } as never;
+  const merged = mergeMissingData(current, incoming);
+  // The incoming photo is > 1.5x larger, so it should replace the compact version
+  assert.ok(merged.animals[0].photos[0].src.includes("LARGE"));
+  assert.ok(!merged.animals[0].photos[0].src.includes("SMALL"));
+});
+
+test("mergeMissingData does not downgrade a higher-quality photo to a smaller version", () => {
+  const current = {
+    animals: [{ id: "a1", tag: "299", code: "", name: "", species: "", breed: "", sex: "", dob: "", location: "", markings: "", createdAt: "", updatedAt: "",
+      photos: [{ id: "photo-1", src: "data:image/jpeg;base64," + "LARGE".repeat(100), angle: "Reference", signature: null, createdAt: "" }] }],
+    records: [], documents: [], locations: [], profile: blankProfile, security: blankSecurity,
+  } as never;
+  const incoming = {
+    animals: [{ id: "a1", tag: "299", code: "", name: "", species: "", breed: "", sex: "", dob: "", location: "", markings: "", createdAt: "", updatedAt: "",
+      photos: [{ id: "photo-1", src: "data:image/jpeg;base64,SMALL", angle: "Reference", signature: null, createdAt: "" }] }],
+    records: [], documents: [], locations: [], profile: blankProfile, security: blankSecurity,
+  } as never;
+  const merged = mergeMissingData(current, incoming);
+  assert.ok(merged.animals[0].photos[0].src.includes("LARGE"));
+});
+
+test("mergeMissingData does not replace photo with near-identical size", () => {
+  const currentSrc = "data:image/jpeg;base64," + "A".repeat(100);
+  const incomingSrc = "data:image/jpeg;base64," + "B".repeat(110);
+  const current = {
+    animals: [{ id: "a1", tag: "299", code: "", name: "", species: "", breed: "", sex: "", dob: "", location: "", markings: "", createdAt: "", updatedAt: "",
+      photos: [{ id: "photo-1", src: currentSrc, angle: "Reference", signature: null, createdAt: "" }] }],
+    records: [], documents: [], locations: [], profile: blankProfile, security: blankSecurity,
+  } as never;
+  const incoming = {
+    animals: [{ id: "a1", tag: "299", code: "", name: "", species: "", breed: "", sex: "", dob: "", location: "", markings: "", createdAt: "", updatedAt: "",
+      photos: [{ id: "photo-1", src: incomingSrc, angle: "Reference", signature: null, createdAt: "" }] }],
+    records: [], documents: [], locations: [], profile: blankProfile, security: blankSecurity,
+  } as never;
+  const merged = mergeMissingData(current, incoming);
+  assert.equal(merged.animals[0].photos[0].src, currentSrc);
+});
+
+test("mergeMissingData preserves newer owner photos not in the backup", () => {
+  const current = {
+    animals: [{ id: "a1", tag: "299", code: "", name: "", species: "", breed: "", sex: "", dob: "", location: "", markings: "", createdAt: "", updatedAt: "",
+      photos: [
+        { id: "photo-1", src: "data:image/jpeg;base64,OLD", angle: "Reference", signature: null, createdAt: "" },
+        { id: "photo-new", src: "data:image/jpeg;base64,NEWPHOTO", angle: "Front", signature: null, createdAt: "" },
+      ] }],
+    records: [], documents: [], locations: [], profile: blankProfile, security: blankSecurity,
+  } as never;
+  const incoming = {
+    animals: [{ id: "a1", tag: "299", code: "", name: "", species: "", breed: "", sex: "", dob: "", location: "", markings: "", createdAt: "", updatedAt: "",
+      photos: [{ id: "photo-1", src: "data:image/jpeg;base64,RESTORED", angle: "Reference", signature: null, createdAt: "" }] }],
+    records: [], documents: [], locations: [], profile: blankProfile, security: blankSecurity,
+  } as never;
+  const merged = mergeMissingData(current, incoming);
+  assert.ok(merged.animals[0].photos.some(p => p.id === "photo-new" && p.src.includes("NEWPHOTO")));
+});
