@@ -40,6 +40,12 @@ export default function RootLayout({
       <body>
         {children}
         <div id="toast-container" className="toast-container" />
+        {/* Register service worker for offline support and cache management */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').then(function(reg){reg.addEventListener('updatefound',function(){var nw=reg.installing;if(nw){nw.addEventListener('statechange',function(){if(nw.state==='installed' && navigator.serviceWorker.controller){nw.postMessage({type:'SKIP_WAITING'});}});}});}).catch(function(){});});var refreshing=false;navigator.serviceWorker.addEventListener('controllerchange',function(){if(!refreshing){refreshing=true;window.location.reload();}});}})()`,
+          }}
+        />
       </body>
     </html>
   );
