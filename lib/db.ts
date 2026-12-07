@@ -389,7 +389,56 @@ async function saveBackupFile(text: string, filename: string): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-export interface BackupExportResult { manifest: BackupManifest; bytes: number; filename: string; }
+export interface PhotoStats {
+  totalEntries: number;      // All photo entries (including metadata-only)
+  validPayloads: number;     // Photos with actual image data (data:image/ src)
+  missingPayloads: number;   // Photos with undefined/null/empty src
+  optimized: number;         // Photos successfully optimized (smaller than original)
+  fallbackToOriginal: number; // Photos where optimization didn't help, kept original
+  missingDetails: { animalId: string; animalTag: string; photoId: string; reason: string }[];
+}
+
+export function analyzePhotos(data: AppData): PhotoStats {
+  const missingDetails: { animalId: string; animalTag: string; photoId: string; reason: string }[] = [];
+  let totalEntries = 0;
+  let validPayloads = 0;
+  let missingPayloads = 0;
+
+  for (const animal of data.animals) {
+    for (const photo of animal.photos || []) {
+      totalEntries++;
+      const src = photo.src;
+      if (typeof src === "string" && src.length > 0) {
+        if (src.startsWith("data:image/")) {
+          validPayloads++;
+        } else {
+          missingPayloads++;
+          missingDetails.push({
+            animalId: animal.id,
+            animalTag: animal.tag || animal.code || animal.id,
+            photoId: photo.id || "unknown",
+            reason: `src is non-data-URL string: "${src.substring(0, 50)}"`,
+          });
+        }
+      } else {
+        missingPayloads++;
+        const reason = src === undefined ? "src is undefined (metadata-only entry)" :
+                       src === null ? "src is null" :
+                       "src is empty string";
+        missingDetails.push({
+          animalId: animal.id,
+          animalTag: animal.tag || animal.code || animal.id,
+          photoId: photo.id || "unknown",
+          reason,
+        });
+      }
+    }
+  }
+
+  return { totalEntries, validPayloads, missingPayloads, optimized: 0, fallbackToOriginal: 0, missingDetails };
+}
+
+export interface BackupExportResult { manifest: BackupManifest; bytes: number; filename: string; photoStats: PhotoStats; }
 
 export async function estimateBackupSize(data: AppData, mode: BackupPhotoMode): Promise<number> {
   // Fast estimation without cloning or processing photos.
@@ -426,8 +475,37 @@ export async function estimateBackupSize(data: AppData, mode: BackupPhotoMode): 
 }
 
 export async function exportBackup(data: AppData, mode: BackupPhotoMode, onProgress?: (msg: string) => void): Promise<BackupExportResult> {
+  // Analyze photos before processing to identify any with missing payloads
+  const photoStats = analyzePhotos(data);
   onProgress?.("Preparing data…");
   const prepared = await prepareBackupData(data, mode, onProgress);
+  // Update stats with optimization results
+  if (mode !== "none") {
+    const afterStats = analyzePhotos(prepared);
+    photoStats.optimized = afterStats.validPayloads < photoStats.validPayloads
+      ? 0 // Can't easily track per-photo, but validPayloads should stay the same
+      : 0;
+    // Count how many photos kept their original size (fallback)
+    let optCount = 0;
+    let fallbackCount = 0;
+    for (const animal of data.animals) {
+      for (const photo of animal.photos || []) {
+        const origSrc = typeof photo.src === "string" ? photo.src : "";
+        if (!origSrc.startsWith("data:image/")) continue;
+        const prepAnimal = prepared.animals.find(a => a.id === animal.id);
+        const prepPhoto = prepAnimal?.photos?.find(p => p.id === photo.id);
+        if (prepPhoto && typeof prepPhoto.src === "string") {
+          if (prepPhoto.src === origSrc) {
+            fallbackCount++; // Optimization didn't help (or mode is original)
+          } else {
+            optCount++;
+          }
+        }
+      }
+    }
+    photoStats.optimized = optCount;
+    photoStats.fallbackToOriginal = fallbackCount;
+  }
   onProgress?.("Serializing backup…");
   // Yield before the heavy JSON.stringify so the UI can update
   await new Promise(r => setTimeout(r, 0));
@@ -440,7 +518,7 @@ export async function exportBackup(data: AppData, mode: BackupPhotoMode, onProgr
   onProgress?.("Creating download…");
   await new Promise(r => setTimeout(r, 0));
   await saveBackupFile(finalText, filename);
-  return { manifest, bytes: new Blob([finalText]).size, filename };
+  return { manifest, bytes: new Blob([finalText]).size, filename, photoStats };
 }
 
 export async function importBackup(file: File): Promise<AppData | null> {

@@ -37,25 +37,53 @@ export default function PrivacyView() {
     setProgress("Preparing backup…");
     try {
       const result = await exportBackup(data, mode, (msg: string) => setProgress(msg));
-      const photoCount = data.animals.reduce((n, a) => n + (a.photos?.length || 0), 0);
-      alert([
-        "MOBILE BACKUP READY",
+      const stats = result.photoStats;
+      const alertLines: string[] = [
+        mode === "none" ? "DATA BACKUP READY" : "MOBILE BACKUP READY",
         "",
         `Filename: ${result.filename}`,
         `Date: ${new Date().toLocaleString()}`,
         `File size: ${formatBytes(result.bytes)}`,
         `Animals: ${data.animals.length}`,
         `Records: ${data.records.length}`,
-        `Photographs: ${photoCount}`,
+        "",
+        "Photograph details:",
+        `  Photo references found: ${stats.totalEntries}`,
+        `  Valid photo payloads: ${stats.validPayloads}`,
+        `  Missing/invalid payloads: ${stats.missingPayloads}`,
+      ];
+      if (mode !== "none" && stats.validPayloads > 0) {
+        alertLines.push(
+          `  Photos optimized: ${stats.optimized}`,
+          `  Photos kept as original: ${stats.fallbackToOriginal}`,
+        );
+      }
+      alertLines.push(
         `Photo mode: ${mode}`,
         "",
-        "Validation: PASS",
+        stats.missingPayloads === 0
+          ? "Validation: PASS — all photographs included"
+          : `Validation: INCOMPLETE — ${stats.missingPayloads} photograph(s) missing image data`,
+      );
+      if (stats.missingPayloads > 0) {
+        alertLines.push("", "Missing photograph details:");
+        for (const m of stats.missingDetails.slice(0, 10)) {
+          alertLines.push(`  Animal ${m.animalTag} (ID: ${m.animalId}), Photo ID: ${m.photoId}`);
+          alertLines.push(`    Reason: ${m.reason}`);
+        }
+        if (stats.missingDetails.length > 10) {
+          alertLines.push(`  ...and ${stats.missingDetails.length - 10} more`);
+        }
+        alertLines.push("", "To recover missing photographs:");
+        alertLines.push("- Use 'Recover Missing Data' with the Complete Recovery file");
+        alertLines.push("  or the 6 original-quality photo batch files from iCloud Drive.");
+      }
+      alertLines.push(
         "",
         "The file has been sent to your browser's download.",
         "Check your Downloads folder or the download bar.",
-        "If you do not see the file, your browser may have",
-        "blocked the download — check for a download prompt.",
-      ].join("\n"));
+      );
+      alert(alertLines.join("\n"));
     } catch (err) {
       const errMsg = (err as Error).message || String(err);
       const isUndefined = errMsg.includes("undefined") || errMsg.includes("startsWith");
@@ -81,7 +109,9 @@ export default function PrivacyView() {
       setProgress(null);
     }
   };
-  const counts = `${data.animals.length} animals, ${data.records.length} records, ${data.animals.reduce((n, a) => n + (a.photos?.length || 0), 0)} photos`;
+  const validPhotoCount = data.animals.reduce((n, a) => n + (a.photos?.filter(p => typeof p.src === "string" && p.src.length > 0).length || 0), 0);
+  const totalPhotoEntries = data.animals.reduce((n, a) => n + (a.photos?.length || 0), 0);
+  const counts = `${data.animals.length} animals, ${data.records.length} records, ${validPhotoCount} photos${totalPhotoEntries !== validPhotoCount ? ` (${totalPhotoEntries - validPhotoCount} missing image data)` : ""}`;
 
   return (
     <>

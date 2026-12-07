@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { countData, hasMeaningfulData, mergeMissingData, normalizeAppData, parseBackupText, selectLegacyRecovery } from "./recovery";
+import { analyzePhotos } from "./db";
 
 const animal = { id: "a1", photos: [{ id: "p1", src: "data:image/jpeg;base64,AA==" }, { id: "p2", src: "data:image/jpeg;base64,BB==" }] };
 const record = { id: "r1", animalId: "a1" };
@@ -347,3 +348,68 @@ async function prepareBackupDataGuard(data: { animals: { photos: { src?: string 
   }
   return copy as never;
 }
+
+// === Regression tests for photo payload validation ===
+
+test("analyzePhotos identifies photos with missing src", () => {
+  const data = {
+    animals: [
+      { id: "a1", tag: "299", photos: [
+        { id: "p1", src: "data:image/jpeg;base64,abc" },
+        { id: "p2", src: undefined as unknown as string },
+        { id: "p3", src: null as unknown as string },
+        { id: "p4", src: "" },
+      ] },
+      { id: "a2", tag: "100", photos: [
+        { id: "p5", src: "data:image/jpeg;base64,xyz" },
+      ] },
+    ],
+  } as never;
+  const stats = analyzePhotos(data);
+  assert.equal(stats.totalEntries, 5);
+  assert.equal(stats.validPayloads, 2);
+  assert.equal(stats.missingPayloads, 3);
+  assert.equal(stats.missingDetails.length, 3);
+  // Verify details identify the correct animal and photo
+  const p2Detail = stats.missingDetails.find(d => d.photoId === "p2");
+  assert.ok(p2Detail);
+  assert.equal(p2Detail!.animalId, "a1");
+  assert.equal(p2Detail!.animalTag, "299");
+  assert.ok(p2Detail!.reason.includes("undefined"));
+});
+
+test("analyzePhotos reports zero missing when all photos have valid src", () => {
+  const data = {
+    animals: [
+      { id: "a1", tag: "299", photos: [
+        { id: "p1", src: "data:image/jpeg;base64,abc" },
+        { id: "p2", src: "data:image/png;base64,xyz" },
+      ] },
+    ],
+  } as never;
+  const stats = analyzePhotos(data);
+  assert.equal(stats.totalEntries, 2);
+  assert.equal(stats.validPayloads, 2);
+  assert.equal(stats.missingPayloads, 0);
+  assert.equal(stats.missingDetails.length, 0);
+});
+
+test("backup with mixed valid and missing photos completes without throwing", async () => {
+  const data = {
+    animals: [
+      { id: "a1", tag: "299", code: "", name: "", species: "", breed: "", sex: "", dob: "", location: "", markings: "", createdAt: "", updatedAt: "",
+        photos: [
+          { id: "p1", src: "data:image/jpeg;base64,abc123", angle: "Reference", signature: null, createdAt: "" },
+          { id: "p2", src: undefined as unknown as string, angle: "Front", signature: null, createdAt: "" },
+        ] },
+    ],
+    records: [], documents: [], locations: [], profile: blankProfile, security: blankSecurity,
+  } as never;
+  // Should not throw
+  const result = await prepareBackupDataGuard(data, "mobile-optimized");
+  assert.equal(result.animals[0].photos.length, 2);
+  // Valid photo should be processed (unchanged in test guard)
+  assert.ok(typeof result.animals[0].photos[0].src === "string");
+  // Undefined photo should remain undefined
+  assert.equal(result.animals[0].photos[1].src, undefined);
+});
