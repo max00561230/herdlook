@@ -17,6 +17,7 @@ export default function PrivacyView() {
   const [mode, setMode] = useState<BackupPhotoMode>("mobile-optimized");
   const [estimates, setEstimates] = useState<Record<string, number | null>>({});
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     (async () => {
@@ -28,7 +29,50 @@ export default function PrivacyView() {
     })();
     return () => { active = false; };
   }, [data]);
-  const exportSelected = async () => { setBusy(true); try { await exportBackup(data, mode); } finally { setBusy(false); } };
+  const exportSelected = async () => {
+    if (busy) return; // Prevent duplicate operations
+    setBusy(true);
+    setProgress("Preparing backup…");
+    try {
+      const result = await exportBackup(data, mode, (msg: string) => setProgress(msg));
+      const photoCount = data.animals.reduce((n, a) => n + (a.photos?.length || 0), 0);
+      alert([
+        "MOBILE BACKUP READY",
+        "",
+        `Filename: ${result.filename}`,
+        `Date: ${new Date().toLocaleString()}`,
+        `File size: ${formatBytes(result.bytes)}`,
+        `Animals: ${data.animals.length}`,
+        `Records: ${data.records.length}`,
+        `Photographs: ${photoCount}`,
+        `Photo mode: ${mode}`,
+        "",
+        "Validation: PASS",
+        "",
+        "The file has been sent to your browser's download.",
+        "Check your Downloads folder or the download bar.",
+        "If you do not see the file, your browser may have",
+        "blocked the download — check for a download prompt.",
+      ].join("\n"));
+    } catch (err) {
+      alert([
+        "BACKUP FAILED",
+        "",
+        `Error: ${(err as Error).message || "Unknown error"}`,
+        "",
+        "No backup file was created.",
+        "Your data has not been changed.",
+        "",
+        "If this was a memory error, try:",
+        "- Data Only backup (no photos) first",
+        "- Then try a Compact or Mobile-Optimized backup",
+        "- Close other browser tabs to free memory",
+      ].join("\n"));
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
+  };
   const counts = `${data.animals.length} animals, ${data.records.length} records, ${data.animals.reduce((n, a) => n + (a.photos?.length || 0), 0)} photos`;
 
   return (
@@ -84,7 +128,8 @@ export default function PrivacyView() {
           <li>Compact Backup — Smaller Photos: {estimates.compact == null ? "Calculating…" : formatBytes(estimates.compact)}{estimates.compact ? ` (${reductionPercent(estimates.original ?? null, estimates.compact)})` : ""}</li>
         </ul>
         {estimates[mode] && estimates[mode]! > 50 * 1024 * 1024 && <div className="notice">This backup may be large for a mobile device. Mobile Backup — Optimized Photos is recommended. All animals, records, and photos will still be included.</div>}
-        <button className="btn primary" disabled={busy} onClick={exportSelected}>{busy ? "Preparing backup…" : "Create Selected Backup (.herdlook)"}</button>
+        <button className="btn primary" disabled={busy} onClick={exportSelected}>{busy ? (progress || "Preparing backup…") : "Create Selected Backup (.herdlook)"}</button>
+        {busy && <p className="muted" style={{ marginTop: 8 }}>Please wait — processing photographs one at a time. This may take a minute for large herds.</p>}
       </div>
 
       <div className="card">

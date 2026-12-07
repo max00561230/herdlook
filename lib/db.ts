@@ -284,34 +284,36 @@ function photoCount(data: AppData): number { return data.animals.reduce((n, a) =
 async function optimizePhoto(src: string, preset: { longEdge: number; quality: number }): Promise<string> {
   if (!src.startsWith("data:image/")) return src;
   return new Promise(resolve => {
+    let settled = false;
+    const finish = (value: string) => { if (!settled) { settled = true; resolve(value); } };
+    // Timeout safety: if Image.onload never fires (corrupted data URL, memory
+    // pressure, browser tab throttling), fall back to the original after 10s
+    // instead of hanging the entire export forever.
+    const timer = setTimeout(() => finish(src), 10000);
     const img = new Image();
     img.onload = () => {
+      clearTimeout(timer);
       const scale = Math.min(1, preset.longEdge / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
       canvas.height = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
       const ctx = canvas.getContext("2d");
-      if (!ctx) { resolve(src); return; }
+      if (!ctx) { finish(src); return; }
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      // Dimensions alone are not a reliable proxy for backup size. Many of the
-      // real owner photos are already under the long-edge limit but still carry
-      // large JPEG payloads. Always try a fresh encoding, then keep the source
-      // when the browser cannot make it smaller. Every export starts from the
-      // stored source because prepareBackupData clones the original data.
       const candidate = canvas.toDataURL("image/jpeg", preset.quality);
       const encodedBytes = (value: string): number => {
         const comma = value.indexOf(",");
         return comma < 0 ? value.length : Math.ceil((value.length - comma - 1) * 3 / 4);
       };
-      resolve(encodedBytes(candidate) < encodedBytes(src) ? candidate : src);
+      finish(encodedBytes(candidate) < encodedBytes(src) ? candidate : src);
       canvas.width = 1; canvas.height = 1;
     };
-    img.onerror = () => resolve(src);
+    img.onerror = () => { clearTimeout(timer); finish(src); };
     img.src = src;
   });
 }
 
-async function prepareBackupData(data: AppData, mode: BackupPhotoMode): Promise<AppData> {
+async function prepareBackupData(data: AppData, mode: BackupPhotoMode, onProgress?: (msg: string) => void): Promise<AppData> {
   const copy = structuredClone(data) as AppData;
   if (mode === "none") {
     copy.animals = copy.animals.map(animal => ({ ...animal, photos: [] }));
@@ -321,8 +323,16 @@ async function prepareBackupData(data: AppData, mode: BackupPhotoMode): Promise<
   if (!preset) return copy;
   // Process one photo at a time so original and compressed buffers are not
   // retained as a second complete herd-sized collection.
+  let photoIndex = 0;
+  const totalPhotos = photoCount(copy);
   for (const animal of copy.animals) {
-    for (const photo of animal.photos || []) photo.src = await optimizePhoto(photo.src, preset);
+    for (const photo of animal.photos || []) {
+      photoIndex++;
+      if (onProgress && photoIndex % 5 === 0) {
+        onProgress(`Processing photo ${photoIndex} of ${totalPhotos}…`);
+      }
+      photo.src = await optimizePhoto(photo.src, preset);
+    }
   }
   return copy;
 }
@@ -343,10 +353,14 @@ async function saveBackupFile(text: string, filename: string): Promise<void> {
     try {
       const handle = await picker({ suggestedName: filename, types: [{ description: "HerdLook backup", accept: { "application/octet-stream": [".herdlook"] } }] });
       const writable = await handle.createWritable(); await writable.write(blob); await writable.close(); return;
-    } catch (error) { if ((error as DOMException)?.name === "AbortError") return; }
+    } catch (error) {
+      if ((error as DOMException)?.name === "AbortError") throw new Error("Save cancelled by user");
+      // Fall through to download fallback on other errors
+    }
   }
-  const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 export interface BackupExportResult { manifest: BackupManifest; bytes: number; filename: string; }
@@ -357,14 +371,17 @@ export async function estimateBackupSize(data: AppData, mode: BackupPhotoMode): 
   return new Blob([JSON.stringify({ manifest, data: prepared })]).size;
 }
 
-export async function exportBackup(data: AppData, mode: BackupPhotoMode): Promise<BackupExportResult> {
-  const prepared = await prepareBackupData(data, mode);
+export async function exportBackup(data: AppData, mode: BackupPhotoMode, onProgress?: (msg: string) => void): Promise<BackupExportResult> {
+  onProgress?.("Preparing data…");
+  const prepared = await prepareBackupData(data, mode, onProgress);
+  onProgress?.("Serializing backup…");
   const stamp = new Date().toISOString().slice(0, 10);
   const draft = { manifest: makeManifest(prepared, mode), data: prepared };
   const text = JSON.stringify(draft);
   const manifest = { ...draft.manifest, packageSize: new Blob([text]).size };
   const finalText = JSON.stringify({ manifest, data: prepared });
   const filename = `HerdLook-${mode === "original" ? "Full-Original" : mode === "none" ? "Data-Only" : mode === "mobile-optimized" ? "Mobile-Optimized" : "Compact"}-${stamp}.herdlook`;
+  onProgress?.("Creating download…");
   await saveBackupFile(finalText, filename);
   return { manifest, bytes: new Blob([finalText]).size, filename };
 }
