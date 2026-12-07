@@ -3,7 +3,7 @@
 // Bump this version with each deployment to force cache invalidation.
 // Internal cache revision — does NOT change the visible app version (HLv1.13.5).
 const CACHE_VERSION = "herdlook-v1-13-5-fix-2026-12-07";
-const STATIC_CACHE = "herdlook-static-v2";
+const STATIC_CACHE = "herdlook-static-v3";
 const NAV_CACHE = "herdlook-nav-v2";
 
 const STATIC_ASSETS = [
