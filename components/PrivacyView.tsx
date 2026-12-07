@@ -19,6 +19,8 @@ export default function PrivacyView() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   useEffect(() => {
+    // estimateBackupSize is now a fast calculation (no cloning, no photo processing)
+    // so it's safe to run for all modes on page load.
     let active = true;
     (async () => {
       const next: Record<string, number | null> = {};

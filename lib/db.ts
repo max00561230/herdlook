@@ -286,27 +286,33 @@ async function optimizePhoto(src: string, preset: { longEdge: number; quality: n
   return new Promise(resolve => {
     let settled = false;
     const finish = (value: string) => { if (!settled) { settled = true; resolve(value); } };
-    // Timeout safety: if Image.onload never fires (corrupted data URL, memory
-    // pressure, browser tab throttling), fall back to the original after 10s
-    // instead of hanging the entire export forever.
-    const timer = setTimeout(() => finish(src), 10000);
+    // Timeout: 5s per photo. If Image.onload never fires (memory pressure,
+    // corrupted data URL, Safari tab throttling), fall back to original.
+    const timer = setTimeout(() => finish(src), 5000);
     const img = new Image();
     img.onload = () => {
       clearTimeout(timer);
-      const scale = Math.min(1, preset.longEdge / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
-      canvas.height = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
-      const ctx = canvas.getContext("2d");
-      if (!ctx) { finish(src); return; }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const candidate = canvas.toDataURL("image/jpeg", preset.quality);
-      const encodedBytes = (value: string): number => {
-        const comma = value.indexOf(",");
-        return comma < 0 ? value.length : Math.ceil((value.length - comma - 1) * 3 / 4);
-      };
-      finish(encodedBytes(candidate) < encodedBytes(src) ? candidate : src);
-      canvas.width = 1; canvas.height = 1;
+      try {
+        const scale = Math.min(1, preset.longEdge / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+        canvas.height = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) { finish(src); return; }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const candidate = canvas.toDataURL("image/jpeg", preset.quality);
+        const encodedBytes = (value: string): number => {
+          const comma = value.indexOf(",");
+          return comma < 0 ? value.length : Math.ceil((value.length - comma - 1) * 3 / 4);
+        };
+        finish(encodedBytes(candidate) < encodedBytes(src) ? candidate : src);
+        // Release canvas memory immediately
+        canvas.width = 1; canvas.height = 1;
+      } catch {
+        // If canvas operations throw (memory exhaustion, security error),
+        // fall back to the original photo instead of crashing the export
+        finish(src);
+      }
     };
     img.onerror = () => { clearTimeout(timer); finish(src); };
     img.src = src;
@@ -314,22 +320,34 @@ async function optimizePhoto(src: string, preset: { longEdge: number; quality: n
 }
 
 async function prepareBackupData(data: AppData, mode: BackupPhotoMode, onProgress?: (msg: string) => void): Promise<AppData> {
-  const copy = structuredClone(data) as AppData;
+  // Avoid structuredClone of the entire dataset (72MB+ of photo data URLs).
+  // Build a shallow copy with only the fields we need to modify (photo.src).
+  const copy: AppData = {
+    ...data,
+    animals: data.animals.map(a => ({
+      ...a,
+      photos: (a.photos || []).map(p => ({ ...p }))
+    })),
+  };
   if (mode === "none") {
     copy.animals = copy.animals.map(animal => ({ ...animal, photos: [] }));
     return copy;
   }
   const preset = mode === "original" ? null : PHOTO_PRESETS[mode];
   if (!preset) return copy;
-  // Process one photo at a time so original and compressed buffers are not
-  // retained as a second complete herd-sized collection.
+  // Process one photo at a time with yield points so the browser can
+  // garbage-collect and the UI stays responsive.
   let photoIndex = 0;
   const totalPhotos = photoCount(copy);
   for (const animal of copy.animals) {
     for (const photo of animal.photos || []) {
       photoIndex++;
-      if (onProgress && photoIndex % 5 === 0) {
+      if (onProgress && photoIndex % 3 === 0) {
         onProgress(`Processing photo ${photoIndex} of ${totalPhotos}…`);
+      }
+      // Yield to the event loop every 5 photos so Safari doesn't kill the tab
+      if (photoIndex % 5 === 0) {
+        await new Promise(r => setTimeout(r, 0));
       }
       photo.src = await optimizePhoto(photo.src, preset);
     }
@@ -366,15 +384,45 @@ async function saveBackupFile(text: string, filename: string): Promise<void> {
 export interface BackupExportResult { manifest: BackupManifest; bytes: number; filename: string; }
 
 export async function estimateBackupSize(data: AppData, mode: BackupPhotoMode): Promise<number> {
-  const prepared = await prepareBackupData(data, mode);
-  const manifest = makeManifest(prepared, mode);
-  return new Blob([JSON.stringify({ manifest, data: prepared })]).size;
+  // Fast estimation without cloning or processing photos.
+  // Calculate based on data structure size + photo count × average compression ratio.
+  if (mode === "none") {
+    // Strip photos from the estimate
+    const stripped = { ...data, animals: data.animals.map(a => ({ ...a, photos: [] })) };
+    return new Blob([JSON.stringify({ manifest: makeManifest(stripped, mode), data: stripped })]).size;
+  }
+  // Estimate: data payload + photos at expected compression
+  // For original: use actual src sizes. For optimized/compact: estimate ~60% of original.
+  const dataWithoutPhotoSrcs = {
+    ...data,
+    animals: data.animals.map(a => ({
+      ...a,
+      photos: (a.photos || []).map(p => ({ ...p, src: "" }))
+    }))
+  };
+  const baseSize = new Blob([JSON.stringify(dataWithoutPhotoSrcs)]).size;
+  // Calculate actual photo src bytes
+  let photoBytes = 0;
+  for (const animal of data.animals) {
+    for (const photo of animal.photos || []) {
+      const src = photo.src || "";
+      if (src.startsWith("data:image/")) {
+        const comma = src.indexOf(",");
+        photoBytes += comma < 0 ? src.length : Math.ceil((src.length - comma - 1) * 3 / 4);
+      }
+    }
+  }
+  // Original mode: full size. Optimized: ~60%. Compact: ~35%.
+  const ratio = mode === "original" ? 1.0 : mode === "mobile-optimized" ? 0.6 : 0.35;
+  return Math.round(baseSize + photoBytes * ratio);
 }
 
 export async function exportBackup(data: AppData, mode: BackupPhotoMode, onProgress?: (msg: string) => void): Promise<BackupExportResult> {
   onProgress?.("Preparing data…");
   const prepared = await prepareBackupData(data, mode, onProgress);
   onProgress?.("Serializing backup…");
+  // Yield before the heavy JSON.stringify so the UI can update
+  await new Promise(r => setTimeout(r, 0));
   const stamp = new Date().toISOString().slice(0, 10);
   const draft = { manifest: makeManifest(prepared, mode), data: prepared };
   const text = JSON.stringify(draft);
@@ -382,6 +430,7 @@ export async function exportBackup(data: AppData, mode: BackupPhotoMode, onProgr
   const finalText = JSON.stringify({ manifest, data: prepared });
   const filename = `HerdLook-${mode === "original" ? "Full-Original" : mode === "none" ? "Data-Only" : mode === "mobile-optimized" ? "Mobile-Optimized" : "Compact"}-${stamp}.herdlook`;
   onProgress?.("Creating download…");
+  await new Promise(r => setTimeout(r, 0));
   await saveBackupFile(finalText, filename);
   return { manifest, bytes: new Blob([finalText]).size, filename };
 }
