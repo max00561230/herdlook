@@ -282,7 +282,9 @@ const PHOTO_PRESETS: Record<Exclude<BackupPhotoMode, "original" | "none">, { lon
 function photoCount(data: AppData): number { return data.animals.reduce((n, a) => n + (a.photos?.length || 0), 0); }
 
 async function optimizePhoto(src: string, preset: { longEdge: number; quality: number }): Promise<string> {
-  if (!src.startsWith("data:image/")) return src;
+  // Guard against undefined/null/empty src — legacy photos may have metadata
+  // (photoId, thumbnailPath, fullPath) but no inline src payload.
+  if (!src || typeof src !== "string" || !src.startsWith("data:image/")) return src;
   return new Promise(resolve => {
     let settled = false;
     const finish = (value: string) => { if (!settled) { settled = true; resolve(value); } };
@@ -349,7 +351,13 @@ async function prepareBackupData(data: AppData, mode: BackupPhotoMode, onProgres
       if (photoIndex % 5 === 0) {
         await new Promise(r => setTimeout(r, 0));
       }
-      photo.src = await optimizePhoto(photo.src, preset);
+      // Guard: legacy photos may have undefined/null src (metadata-only entries
+      // with photoId/thumbnailPath/fullPath). Pass them through unchanged.
+      const currentSrc = typeof photo.src === "string" ? photo.src : "";
+      const optimized = await optimizePhoto(currentSrc, preset);
+      if (photo.src !== undefined) {
+        photo.src = optimized;
+      }
     }
   }
   return copy;
@@ -405,8 +413,8 @@ export async function estimateBackupSize(data: AppData, mode: BackupPhotoMode): 
   let photoBytes = 0;
   for (const animal of data.animals) {
     for (const photo of animal.photos || []) {
-      const src = photo.src || "";
-      if (src.startsWith("data:image/")) {
+      const src = typeof photo.src === "string" ? photo.src : "";
+      if (src && src.startsWith("data:image/")) {
         const comma = src.indexOf(",");
         photoBytes += comma < 0 ? src.length : Math.ceil((src.length - comma - 1) * 3 / 4);
       }

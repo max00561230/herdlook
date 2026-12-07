@@ -57,18 +57,24 @@ export default function PrivacyView() {
         "blocked the download — check for a download prompt.",
       ].join("\n"));
     } catch (err) {
+      const errMsg = (err as Error).message || String(err);
+      const isUndefined = errMsg.includes("undefined") || errMsg.includes("startsWith");
       alert([
         "BACKUP FAILED",
         "",
-        `Error: ${(err as Error).message || "Unknown error"}`,
+        `Error: ${errMsg}`,
         "",
         "No backup file was created.",
         "Your data has not been changed.",
         "",
-        "If this was a memory error, try:",
-        "- Data Only backup (no photos) first",
-        "- Then try a Compact or Mobile-Optimized backup",
-        "- Close other browser tabs to free memory",
+        isUndefined
+          ? "This error indicates a photograph data issue, not a memory problem."
+          : "If this was a memory error, try:",
+        ...(isUndefined ? [] : [
+          "- Data Only backup (no photos) first",
+          "- Then try a Compact or Mobile-Optimized backup",
+          "- Close other browser tabs to free memory",
+        ]),
       ].join("\n"));
     } finally {
       setBusy(false);
