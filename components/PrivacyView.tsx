@@ -61,9 +61,11 @@ export default function PrivacyView() {
       alertLines.push(
         `Photo mode: ${mode}`,
         "",
-        stats.missingPayloads === 0
-          ? "Validation: PASS — all photographs included"
-          : `Validation: INCOMPLETE — ${stats.missingPayloads} photograph(s) missing image data`,
+        mode === "none"
+          ? "Validation: PASS — data-only backup complete. Photograph image payloads are intentionally excluded. Animal and record data are fully included."
+          : stats.missingPayloads === 0
+            ? "Validation: PASS — all photographs included"
+            : `Validation: INCOMPLETE — ${stats.missingPayloads} photograph(s) missing image data`,
       );
       if (stats.missingPayloads > 0) {
         alertLines.push("", "Missing photograph details:");
