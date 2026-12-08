@@ -5,6 +5,9 @@ import { useApp } from './AppContext';
 export default function DashboardView() {
   const { data, setView, escapeHtml, animalLabel, photoCount, dueSoon } = useApp();
 
+  const activeCount = data.animals.filter(a => a.inHerd !== false).length;
+  const removedCount = data.animals.filter(a => a.inHerd === false).length;
+
   return (
     <>
       <div className="notice">
@@ -15,9 +18,9 @@ export default function DashboardView() {
       </div>
       <div className="grid cards">
         <div className="card stat">
-          <small>Total Animals</small>
-          <strong>{data.animals.length}</strong>
-          <span>Active herd profiles</span>
+          <small>Active Animals</small>
+          <strong>{activeCount}</strong>
+          <span>Currently in herd inventory</span>
         </div>
         <div className="card stat">
           <small>Reference Photos</small>
@@ -35,6 +38,11 @@ export default function DashboardView() {
           <span>Follow-ups within 14 days</span>
         </div>
       </div>
+      {removedCount > 0 && (
+        <div className="notice" style={{ marginTop: 12 }}>
+          <strong>Inventory note:</strong> {removedCount} animal{removedCount !== 1 ? 's' : ''} removed from active herd. View them in the Herd page by selecting &quot;Removed Animals&quot; filter.
+        </div>
+      )}
       <div className="card" style={{ marginTop: 16 }}>
         <div className="row">
           <div>
@@ -76,6 +84,7 @@ export default function DashboardView() {
           </div>
           <div className="records">
             {data.animals
+              .filter(a => a.inHerd !== false)
               .slice(-5)
               .reverse()
               .map((a) => (

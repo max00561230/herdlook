@@ -21,6 +21,10 @@ export default function AnimalModal() {
     handlePhotoUpload,
     saveAnimal,
     deleteAnimal,
+    addReason, setAddReason,
+    addCustomReason, setAddCustomReason,
+    addDate, setAddDate,
+    addNotes, setAddNotes,
   } = useApp();
 
   if (!animalModalOpen) return null;
@@ -104,6 +108,40 @@ export default function AnimalModal() {
           <label>Markings / Description</label>
           <textarea value={animalMarkings} onChange={e => setAnimalMarkings(e.target.value)} placeholder="Describe distinguishing features" rows={3} />
         </div>
+
+        {/* Inventory entry fields — only for new animals */}
+        {!isEdit && (
+          <>
+            <div className="field">
+              <label>Reason for Adding Animal *</label>
+              <select value={addReason} onChange={e => setAddReason(e.target.value)}>
+                <option value="Transfer In">Transfer In</option>
+                <option value="Birth">Birth</option>
+                <option value="Rental">Rental</option>
+                <option value="Purchase">Purchase</option>
+                <option value="Sale">Sale</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+
+            {addReason === "Other" && (
+              <div className="field">
+                <label>Custom Reason *</label>
+                <input value={addCustomReason} onChange={e => setAddCustomReason(e.target.value)} placeholder="Enter the specific reason" />
+              </div>
+            )}
+
+            <div className="field">
+              <label>Date Added to Herd</label>
+              <input type="date" value={addDate} onChange={e => setAddDate(e.target.value)} />
+            </div>
+
+            <div className="field">
+              <label>Notes / Additional Information</label>
+              <textarea value={addNotes} onChange={e => setAddNotes(e.target.value)} placeholder="Optional notes about this animal's entry" rows={2} />
+            </div>
+          </>
+        )}
 
         <div className="field">
           <label>Photos</label>

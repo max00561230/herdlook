@@ -16,12 +16,14 @@ export default function ProfileModal() {
     deleteAnimal,
     openRecordModal,
     deleteRecord,
+    setView,
   } = useApp();
 
   if (!profileModalOpen || !selectedAnimal) return null;
 
   const animal = selectedAnimal;
   const animalRecords = data.records.filter(r => r.animalId === animal.id);
+  const inHerd = animal.inHerd !== false;
 
   const handleClose = () => setProfileModalOpen(false);
 
@@ -78,10 +80,18 @@ export default function ProfileModal() {
             {fieldRow("Tag / RFID", animal.tag)}
             {fieldRow("Location", animal.location)}
             {fieldRow("Markings", animal.markings)}
+            {fieldRow("Inventory Status", inHerd ? "Active in Herd" : "Removed from Herd")}
+            {animal.herdEntryDate && fieldRow("Date Added to Herd", animal.herdEntryDate)}
+            {animal.herdExitDate && fieldRow("Date Removed", animal.herdExitDate)}
 
-            <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+            <div style={{ display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }}>
               <button className="btn primary" onClick={() => { openEditAnimal(animal.id); handleClose(); }}>Edit Animal</button>
               <button className="btn" onClick={() => { openRecordModal(animal.id); handleClose(); }}>Add Record</button>
+              {!inHerd && (
+                <button className="btn" onClick={() => { setProfileModalOpen(false); setView("herd"); }}>
+                  Return to Herd (from Herd page)
+                </button>
+              )}
             </div>
           </>
         )}

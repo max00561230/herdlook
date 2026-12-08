@@ -39,6 +39,23 @@ export interface AppContextType {
   saveAnimal: () => void;
   deleteAnimal: (id: string) => void;
   handlePhotoUpload: (files: FileList | null) => Promise<void>;
+  // Inventory management
+  addReason: string; setAddReason: (v: string) => void;
+  addCustomReason: string; setAddCustomReason: (v: string) => void;
+  addDate: string; setAddDate: (v: string) => void;
+  addNotes: string; setAddNotes: (v: string) => void;
+  removeReason: string; setRemoveReason: (v: string) => void;
+  removeCustomReason: string; setRemoveCustomReason: (v: string) => void;
+  removeDate: string; setRemoveDate: (v: string) => void;
+  removeNotes: string; setRemoveNotes: (v: string) => void;
+  returnDate: string; setReturnDate: (v: string) => void;
+  returnReason: string; setReturnReason: (v: string) => void;
+  returnCustomReason: string; setReturnCustomReason: (v: string) => void;
+  returnNotes: string; setReturnNotes: (v: string) => void;
+  removeFromHerd: (id: string) => void;
+  returnToHerd: (id: string) => void;
+  inventoryFilter: "active" | "removed" | "all"; setInventoryFilter: (v: "active" | "removed" | "all") => void;
+  ambiguousInventory: string[];
   // Record CRUD
   recordModalOpen: boolean;
   setRecordModalOpen: (v: boolean) => void;
@@ -177,6 +194,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [animalMarkings, setAnimalMarkings] = useState("");
   const [tempPhotos, setTempPhotos] = useState<Animal["photos"]>([]);
 
+  // Inventory management state
+  const [addReason, setAddReason] = useState("Birth");
+  const [addCustomReason, setAddCustomReason] = useState("");
+  const [addDate, setAddDate] = useState(today());
+  const [addNotes, setAddNotes] = useState("");
+  const [removeReason, setRemoveReason] = useState("");
+  const [removeCustomReason, setRemoveCustomReason] = useState("");
+  const [removeDate, setRemoveDate] = useState(today());
+  const [removeNotes, setRemoveNotes] = useState("");
+  const [returnDate, setReturnDate] = useState(today());
+  const [returnReason, setReturnReason] = useState("Transfer In");
+  const [returnCustomReason, setReturnCustomReason] = useState("");
+  const [returnNotes, setReturnNotes] = useState("");
+  const [inventoryFilter, setInventoryFilter] = useState<"active" | "removed" | "all">("active");
+
   const [recordModalOpen, setRecordModalOpen] = useState(false);
   const [editRecordId, setEditRecordId] = useState("");
   const [recordAnimalId, setRecordAnimalId] = useState("");
@@ -289,7 +321,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const primaryPhoto = (a: Animal) => a.photos?.[0]?.src || "";
   const photoCount = data.animals.reduce((n, a) => n + (a.photos?.length || 0), 0);
   const dueSoon = data.records.filter(r => { if (!r.followUp) return false; const diff = (new Date(r.followUp).getTime() - new Date(today()).getTime()) / 86400000; return diff >= 0 && diff <= 14; }).length;
-  const filteredAnimals = data.animals.filter(a => { const hay = [a.code, a.name, a.species, a.breed, a.sex, a.dob, a.tag, a.location, a.markings].join(" ").toLowerCase(); return (!herdSearch || hay.includes(herdSearch.toLowerCase())) && (!speciesFilter || a.species === speciesFilter); });
+  const filteredAnimals = data.animals.filter(a => {
+    const hay = [a.code, a.name, a.species, a.breed, a.sex, a.dob, a.tag, a.location, a.markings].join(" ").toLowerCase();
+    const matchesSearch = (!herdSearch || hay.includes(herdSearch.toLowerCase())) && (!speciesFilter || a.species === speciesFilter);
+    // Inventory filter
+    const status = determineInventoryStatus(a, data.records);
+    const matchesInventory =
+      inventoryFilter === "all" ||
+      (inventoryFilter === "active" && status.inHerd) ||
+      (inventoryFilter === "removed" && !status.inHerd);
+    return matchesSearch && matchesInventory;
+  });
   const filteredRecords = data.records.slice().reverse().filter(r => { const a = data.animals.find(x => x.id === r.animalId); const hay = [r.type, r.date, r.followUp, r.details, a ? animalLabel(a) : ""].join(" ").toLowerCase(); const categoryId = r.type.toLowerCase() === "weaned" || r.type.toLowerCase() === "weaning" ? "weaning" : r.categoryId || r.type.toLowerCase().replace(/[\s_/-]+/g, ""); return (!recordSearch || hay.includes(recordSearch.toLowerCase())) && (!recordTypeFilter || categoryId === recordTypeFilter); });
   const allRecordTypeCategories = recordCategories(data.records, data.recordCategories || []);
   const recordTypeCategories = activeRecordCategories(data.records, data.recordCategories || []);
@@ -301,10 +343,254 @@ export function AppProvider({ children }: { children: ReactNode }) {
     : [];
   const selectedAnimal = data.animals.find(a => a.id === selectedAnimalId);
 
-  const resetAnimalForm = () => { setEditAnimalId(""); setAnimalCode(""); setAnimalName(""); setAnimalSpecies("Cattle"); setAnimalBreed(""); setAnimalSex(""); setAnimalDob(""); setAnimalTag(""); setAnimalLocation(""); setAnimalMarkings(""); setTempPhotos([]); };
+  const resetAnimalForm = () => { setEditAnimalId(""); setAnimalCode(""); setAnimalName(""); setAnimalSpecies("Cattle"); setAnimalBreed(""); setAnimalSex(""); setAnimalDob(""); setAnimalTag(""); setAnimalLocation(""); setAnimalMarkings(""); setTempPhotos([]); setAddReason("Birth"); setAddCustomReason(""); setAddDate(today()); setAddNotes(""); };
   const openEditAnimal = (id: string) => { const a = data.animals.find(x => x.id === id); if (!a) return; setEditAnimalId(a.id); setAnimalCode(a.code); setAnimalName(a.name); setAnimalSpecies(a.species); setAnimalBreed(a.breed); setAnimalSex(a.sex); setAnimalDob(a.dob); setAnimalTag(a.tag); setAnimalLocation(a.location); setAnimalMarkings(a.markings); setTempPhotos(a.photos ? structuredClone(a.photos) : []); setAnimalModalOpen(true); };
-  const saveAnimal = () => { const id = editAnimalId || uid(); const existing = data.animals.find(a => a.id === id); const animal: Animal = { id, code: animalCode, name: animalName, species: animalSpecies, breed: animalBreed, sex: animalSex, dob: animalDob, tag: animalTag, location: animalLocation, markings: animalMarkings, photos: tempPhotos, createdAt: existing?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() }; const animals = existing ? data.animals.map(a => a.id === id ? animal : a) : [...data.animals, animal]; save({ ...data, animals }, "Animal saved"); resetAnimalForm(); setAnimalModalOpen(false); };
-  const deleteAnimal = (id: string) => { if (!confirm("Delete this animal and its records?")) return; save({ ...data, animals: data.animals.filter(a => a.id !== id), records: data.records.filter(r => r.animalId !== id) }, "Animal deleted"); };
+
+  /** Determine inventory status for an animal from historical records. */
+  const determineInventoryStatus = (animal: Animal, records: Record[]): { inHerd: boolean; entryDate?: string; exitDate?: string; ambiguous: boolean } => {
+    // If the animal already has an explicit inHerd field, respect it.
+    if (typeof animal.inHerd === "boolean") {
+      return { inHerd: animal.inHerd, entryDate: animal.herdEntryDate, exitDate: animal.herdExitDate, ambiguous: false };
+    }
+    // For backward compatibility: determine from historical records.
+    const animalRecords = records.filter(r => r.animalId === animal.id);
+    const addedRecords = animalRecords.filter(r => {
+      const t = (r.type || "").toLowerCase();
+      return t === "added to herd" || r.categoryId === "added-to-herd";
+    }).sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+    const removedRecords = animalRecords.filter(r => {
+      const t = (r.type || "").toLowerCase();
+      return t === "removed from herd" || r.categoryId === "removed-from-herd";
+    }).sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+
+    // No removal records → animal is active.
+    if (removedRecords.length === 0) {
+      return { inHerd: true, entryDate: addedRecords[0]?.date, ambiguous: false };
+    }
+
+    // Has removal records. Check if any added record is LATER than the latest removal.
+    const lastRemovedDate = removedRecords[removedRecords.length - 1]?.date || "";
+    const hasLaterAdd = addedRecords.some(r => (r.date || "") > lastRemovedDate);
+    if (hasLaterAdd) {
+      return { inHerd: true, entryDate: addedRecords[addedRecords.length - 1]?.date, ambiguous: false };
+    }
+
+    // Check if the removal reason indicates a duplicate-entry correction.
+    // "Duplicate entry" / "Duplicate Entry" removals should NOT mark a legitimate
+    // animal as removed — they were corrections for data duplication, not real removals.
+    const duplicateRemovals = removedRecords.filter(r => {
+      const details = (r.details || "").toLowerCase();
+      const reason = (r.reason || "").toLowerCase();
+      return details.includes("duplicate") || reason.includes("duplicate");
+    });
+    // If ALL removal records are duplicate-entry corrections, the animal is still active.
+    if (duplicateRemovals.length === removedRecords.length && addedRecords.length > 0) {
+      return { inHerd: true, entryDate: addedRecords[0]?.date, ambiguous: false };
+    }
+
+    // If there are non-duplicate removals and no later adds, the animal is removed.
+    // But if there's ambiguity (e.g., same-date add+remove, or only duplicate-removals with no adds),
+    // flag it for owner review.
+    const realRemovals = removedRecords.filter(r => !duplicateRemovals.includes(r));
+    if (realRemovals.length === 0 && addedRecords.length === 0) {
+      // Only duplicate-removal records, no add records — ambiguous
+      return { inHerd: true, ambiguous: true };
+    }
+    if (realRemovals.length > 0) {
+      return { inHerd: false, entryDate: addedRecords[0]?.date, exitDate: realRemovals[realRemovals.length - 1]?.date, ambiguous: false };
+    }
+    return { inHerd: true, entryDate: addedRecords[0]?.date, ambiguous: false };
+  };
+
+  /** Compute ambiguous inventory statuses for all animals. */
+  const ambiguousInventory: string[] = data.animals
+    .filter(a => determineInventoryStatus(a, data.records).ambiguous)
+    .map(a => a.id);
+
+  const saveAnimal = () => {
+    const id = editAnimalId || uid();
+    const existing = data.animals.find(a => a.id === id);
+    const now = new Date().toISOString();
+
+    // Validate required reason for new animals
+    if (!existing && !addReason) {
+      alert("Please select a reason for adding this animal to the herd.");
+      return;
+    }
+    if (!existing && addReason === "Other" && !addCustomReason.trim()) {
+      alert("Please enter a custom reason for adding this animal.");
+      return;
+    }
+
+    const animal: Animal = {
+      id,
+      code: animalCode,
+      name: animalName,
+      species: animalSpecies,
+      breed: animalBreed,
+      sex: animalSex,
+      dob: animalDob,
+      tag: animalTag,
+      location: animalLocation,
+      markings: animalMarkings,
+      photos: tempPhotos,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+      inHerd: existing ? existing.inHerd : true,
+      herdEntryDate: existing ? existing.herdEntryDate : addDate,
+      herdExitDate: existing ? existing.herdExitDate : undefined,
+    };
+    const animals = existing ? data.animals.map(a => a.id === id ? animal : a) : [...data.animals, animal];
+
+    // For new animals: automatically create an "Added to Herd" record.
+    // Prevent duplicates: check if an Added to Herd record already exists for this animal+date.
+    let records = data.records;
+    if (!existing) {
+      const reasonText = addReason === "Other" ? addCustomReason.trim() : addReason;
+      const detailsParts = [`Reason: ${reasonText}`];
+      if (addNotes.trim()) detailsParts.push(addNotes.trim());
+      const newRecord: Record = {
+        id: uid(),
+        animalId: id,
+        type: "Added to Herd",
+        categoryId: "added-to-herd",
+        date: addDate,
+        followUp: "",
+        details: detailsParts.join("; "),
+        reason: addReason,
+        customReason: addReason === "Other" ? addCustomReason.trim() : "",
+        inventoryNotes: addNotes.trim(),
+        createdAt: now,
+      };
+      // Duplicate prevention: check for existing Added to Herd record for this animal on this date
+      const duplicateExists = data.records.some(r =>
+        r.animalId === id &&
+        r.type === "Added to Herd" &&
+        r.date === addDate
+      );
+      if (!duplicateExists) {
+        records = [...data.records, newRecord];
+      }
+    }
+
+    save({ ...data, animals, records }, "Animal saved");
+    resetAnimalForm();
+    setAnimalModalOpen(false);
+  };
+
+  const deleteAnimal = (id: string) => { if (!confirm("Delete this animal and its records? This permanently removes the animal profile, photos, and all historical records.")) return; save({ ...data, animals: data.animals.filter(a => a.id !== id), records: data.records.filter(r => r.animalId !== id) }, "Animal deleted"); };
+
+  /** Remove an animal from active inventory without deleting its profile or records. */
+  const removeFromHerd = (id: string) => {
+    const animal = data.animals.find(a => a.id === id);
+    if (!animal) return;
+    if (animal.inHerd === false) {
+      alert("This animal is already removed from the herd.");
+      return;
+    }
+    // Validate required reason
+    if (!removeReason) {
+      alert("Please select a reason for removing this animal from the herd.");
+      return;
+    }
+    if (removeReason === "Other" && !removeCustomReason.trim()) {
+      alert("Please enter a custom reason for removing this animal.");
+      return;
+    }
+    const now = new Date().toISOString();
+    const reasonText = removeReason === "Other" ? removeCustomReason.trim() : removeReason;
+    const detailsParts = [`Reason: ${reasonText}`];
+    if (removeNotes.trim()) detailsParts.push(removeNotes.trim());
+
+    const newRecord: Record = {
+      id: uid(),
+      animalId: id,
+      type: "Removed from Herd",
+      categoryId: "removed-from-herd",
+      date: removeDate,
+      followUp: "",
+      details: detailsParts.join("; "),
+      reason: removeReason,
+      customReason: removeReason === "Other" ? removeCustomReason.trim() : "",
+      inventoryNotes: removeNotes.trim(),
+      createdAt: now,
+    };
+
+    const animals = data.animals.map(a =>
+      a.id === id
+        ? { ...a, inHerd: false, herdExitDate: removeDate, updatedAt: now }
+        : a
+    );
+    const records = [...data.records, newRecord];
+    save({ ...data, animals, records }, "Animal removed from herd");
+    // Reset remove form fields
+    setRemoveReason(""); setRemoveCustomReason(""); setRemoveDate(today()); setRemoveNotes("");
+  };
+
+  /** Return a previously removed animal to the active herd. */
+  const returnToHerd = (id: string) => {
+    const animal = data.animals.find(a => a.id === id);
+    if (!animal) return;
+    if (animal.inHerd !== false) {
+      alert("This animal is already in the active herd.");
+      return;
+    }
+
+    // Check if the animal was removed due to death — safeguard against inappropriate reactivation.
+    const removalRecords = data.records.filter(r =>
+      r.animalId === id && (r.type === "Removed from Herd" || r.categoryId === "removed-from-herd")
+    );
+    const deathRemoval = removalRecords.some(r => {
+      const reason = (r.reason || "").toLowerCase();
+      const details = (r.details || "").toLowerCase();
+      return reason === "death" || details.includes("death");
+    });
+    if (deathRemoval) {
+      if (!confirm("This animal was recorded as deceased. Are you sure you want to return it to the active herd? This should only be done to correct an erroneous death record.")) {
+        return;
+      }
+    }
+
+    // Validate required reason
+    if (!returnReason) {
+      alert("Please select a reason for returning this animal to the herd.");
+      return;
+    }
+    if (returnReason === "Other" && !returnCustomReason.trim()) {
+      alert("Please enter a custom reason for returning this animal.");
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const reasonText = returnReason === "Other" ? returnCustomReason.trim() : returnReason;
+    const detailsParts = [`Reason: ${reasonText}`];
+    if (returnNotes.trim()) detailsParts.push(returnNotes.trim());
+
+    const newRecord: Record = {
+      id: uid(),
+      animalId: id,
+      type: "Added to Herd",
+      categoryId: "added-to-herd",
+      date: returnDate,
+      followUp: "",
+      details: detailsParts.join("; "),
+      reason: returnReason,
+      customReason: returnReason === "Other" ? returnCustomReason.trim() : "",
+      inventoryNotes: returnNotes.trim(),
+      createdAt: now,
+    };
+
+    const animals = data.animals.map(a =>
+      a.id === id
+        ? { ...a, inHerd: true, herdEntryDate: returnDate, herdExitDate: undefined, updatedAt: now }
+        : a
+    );
+    const records = [...data.records, newRecord];
+    save({ ...data, animals, records }, "Animal returned to herd");
+    // Reset return form fields
+    setReturnDate(today()); setReturnReason("Transfer In"); setReturnCustomReason(""); setReturnNotes("");
+  };
+
   const handlePhotoUpload = async (files: FileList | null) => { if (!files) return; const np = [...tempPhotos]; for (const file of Array.from(files)) { const src = await fileToDataUrl(file); const signature = await buildImageSignature(src).catch(() => null); np.push({ id: uid(), src, angle: "Reference", signature, createdAt: new Date().toISOString() }); } setTempPhotos(np); };
 
   const openRecordModal = (aId?: string) => { if (!data.animals.length) { alert("Add an animal first."); return; } setEditRecordId(""); setRecordAnimalId(aId || data.animals[0].id); setRecordType("health"); setRecordDate(today()); setRecordFollowUp(""); setRecordDetails(""); setRecordModalOpen(true); };
@@ -470,6 +756,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     data, view, setView, toast, setToast, storageError,
     primaryPhoto, animalLabel, escapeHtml,
     animalModalOpen, setAnimalModalOpen, editAnimalId, animalCode, setAnimalCode, animalName, setAnimalName, animalSpecies, setAnimalSpecies, animalBreed, setAnimalBreed, animalSex, setAnimalSex, animalDob, setAnimalDob, animalTag, setAnimalTag, animalLocation, setAnimalLocation, animalMarkings, setAnimalMarkings, tempPhotos, setTempPhotos, photoInputRef, lookupFileRef, resetAnimalForm, openEditAnimal, saveAnimal, deleteAnimal, handlePhotoUpload,
+    addReason, setAddReason, addCustomReason, setAddCustomReason, addDate, setAddDate, addNotes, setAddNotes,
+    removeReason, setRemoveReason, removeCustomReason, setRemoveCustomReason, removeDate, setRemoveDate, removeNotes, setRemoveNotes,
+    returnDate, setReturnDate, returnReason, setReturnReason, returnCustomReason, setReturnCustomReason, returnNotes, setReturnNotes,
+    removeFromHerd, returnToHerd, inventoryFilter, setInventoryFilter, ambiguousInventory,
     recordModalOpen, setRecordModalOpen, recordAnimalId, setRecordAnimalId, recordType, setRecordType, recordDate, setRecordDate, recordFollowUp, setRecordFollowUp, recordDetails, setRecordDetails, recordTypeCategories, allRecordTypeCategories, recordTypeManagerOpen, setRecordTypeManagerOpen, createRecordCategory, renameRecordCategory, setRecordCategoryActive, openRecordModal, editRecordId, openEditRecord, saveRecord, deleteRecord, groupRecordModalOpen, setGroupRecordModalOpen, groupRecordAnimalIds, setGroupRecordAnimalIds, groupRecordType, setGroupRecordType, groupRecordDate, setGroupRecordDate, groupRecordFollowUp, setGroupRecordFollowUp, groupRecordDetails, setGroupRecordDetails, openGroupRecordModal, saveGroupRecord,
     profileModalOpen, setProfileModalOpen, selectedAnimalId, setSelectedAnimalId, profileTab, setProfileTab, selectedAnimal,
     lookupPreview, matchResults, handleLookup,
