@@ -321,32 +321,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const primaryPhoto = (a: Animal) => a.photos?.[0]?.src || "";
   const photoCount = data.animals.reduce((n, a) => n + (a.photos?.length || 0), 0);
   const dueSoon = data.records.filter(r => { if (!r.followUp) return false; const diff = (new Date(r.followUp).getTime() - new Date(today()).getTime()) / 86400000; return diff >= 0 && diff <= 14; }).length;
-  const filteredAnimals = data.animals.filter(a => {
-    const hay = [a.code, a.name, a.species, a.breed, a.sex, a.dob, a.tag, a.location, a.markings].join(" ").toLowerCase();
-    const matchesSearch = (!herdSearch || hay.includes(herdSearch.toLowerCase())) && (!speciesFilter || a.species === speciesFilter);
-    // Inventory filter
-    const status = determineInventoryStatus(a, data.records);
-    const matchesInventory =
-      inventoryFilter === "all" ||
-      (inventoryFilter === "active" && status.inHerd) ||
-      (inventoryFilter === "removed" && !status.inHerd);
-    return matchesSearch && matchesInventory;
-  });
-  const filteredRecords = data.records.slice().reverse().filter(r => { const a = data.animals.find(x => x.id === r.animalId); const hay = [r.type, r.date, r.followUp, r.details, a ? animalLabel(a) : ""].join(" ").toLowerCase(); const categoryId = r.type.toLowerCase() === "weaned" || r.type.toLowerCase() === "weaning" ? "weaning" : r.categoryId || r.type.toLowerCase().replace(/[\s_/-]+/g, ""); return (!recordSearch || hay.includes(recordSearch.toLowerCase())) && (!recordTypeFilter || categoryId === recordTypeFilter); });
-  const allRecordTypeCategories = recordCategories(data.records, data.recordCategories || []);
-  const recordTypeCategories = activeRecordCategories(data.records, data.recordCategories || []);
-  const recordLookupError = recordLookupFrom && recordLookupTo && recordLookupFrom > recordLookupTo
-    ? "The From date cannot be later than the To date."
-    : "";
-  const recordLookupResults = recordLookupCategory && !recordLookupError
-    ? lookupRecords(data.animals, data.records, recordLookupCategory, recordLookupFrom, recordLookupTo)
-    : [];
-  const selectedAnimal = data.animals.find(a => a.id === selectedAnimalId);
 
-  const resetAnimalForm = () => { setEditAnimalId(""); setAnimalCode(""); setAnimalName(""); setAnimalSpecies("Cattle"); setAnimalBreed(""); setAnimalSex(""); setAnimalDob(""); setAnimalTag(""); setAnimalLocation(""); setAnimalMarkings(""); setTempPhotos([]); setAddReason("Birth"); setAddCustomReason(""); setAddDate(today()); setAddNotes(""); };
-  const openEditAnimal = (id: string) => { const a = data.animals.find(x => x.id === id); if (!a) return; setEditAnimalId(a.id); setAnimalCode(a.code); setAnimalName(a.name); setAnimalSpecies(a.species); setAnimalBreed(a.breed); setAnimalSex(a.sex); setAnimalDob(a.dob); setAnimalTag(a.tag); setAnimalLocation(a.location); setAnimalMarkings(a.markings); setTempPhotos(a.photos ? structuredClone(a.photos) : []); setAnimalModalOpen(true); };
-
-  /** Determine inventory status for an animal from historical records. */
+  /** Determine inventory status for an animal from historical records.
+   *  MUST be declared before filteredAnimals and ambiguousInventory, which call it. */
   const determineInventoryStatus = (animal: Animal, records: Record[]): { inHerd: boolean; entryDate?: string; exitDate?: string; ambiguous: boolean } => {
     // If the animal already has an explicit inHerd field, respect it.
     if (typeof animal.inHerd === "boolean") {
@@ -401,6 +378,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     return { inHerd: true, entryDate: addedRecords[0]?.date, ambiguous: false };
   };
+
+  const filteredAnimals = data.animals.filter(a => {
+    const hay = [a.code, a.name, a.species, a.breed, a.sex, a.dob, a.tag, a.location, a.markings].join(" ").toLowerCase();
+    const matchesSearch = (!herdSearch || hay.includes(herdSearch.toLowerCase())) && (!speciesFilter || a.species === speciesFilter);
+    // Inventory filter
+    const status = determineInventoryStatus(a, data.records);
+    const matchesInventory =
+      inventoryFilter === "all" ||
+      (inventoryFilter === "active" && status.inHerd) ||
+      (inventoryFilter === "removed" && !status.inHerd);
+    return matchesSearch && matchesInventory;
+  });
+  const filteredRecords = data.records.slice().reverse().filter(r => { const a = data.animals.find(x => x.id === r.animalId); const hay = [r.type, r.date, r.followUp, r.details, a ? animalLabel(a) : ""].join(" ").toLowerCase(); const categoryId = r.type.toLowerCase() === "weaned" || r.type.toLowerCase() === "weaning" ? "weaning" : r.categoryId || r.type.toLowerCase().replace(/[\s_/-]+/g, ""); return (!recordSearch || hay.includes(recordSearch.toLowerCase())) && (!recordTypeFilter || categoryId === recordTypeFilter); });
+  const allRecordTypeCategories = recordCategories(data.records, data.recordCategories || []);
+  const recordTypeCategories = activeRecordCategories(data.records, data.recordCategories || []);
+  const recordLookupError = recordLookupFrom && recordLookupTo && recordLookupFrom > recordLookupTo
+    ? "The From date cannot be later than the To date."
+    : "";
+  const recordLookupResults = recordLookupCategory && !recordLookupError
+    ? lookupRecords(data.animals, data.records, recordLookupCategory, recordLookupFrom, recordLookupTo)
+    : [];
+  const selectedAnimal = data.animals.find(a => a.id === selectedAnimalId);
+
+  const resetAnimalForm = () => { setEditAnimalId(""); setAnimalCode(""); setAnimalName(""); setAnimalSpecies("Cattle"); setAnimalBreed(""); setAnimalSex(""); setAnimalDob(""); setAnimalTag(""); setAnimalLocation(""); setAnimalMarkings(""); setTempPhotos([]); setAddReason("Birth"); setAddCustomReason(""); setAddDate(today()); setAddNotes(""); };
+  const openEditAnimal = (id: string) => { const a = data.animals.find(x => x.id === id); if (!a) return; setEditAnimalId(a.id); setAnimalCode(a.code); setAnimalName(a.name); setAnimalSpecies(a.species); setAnimalBreed(a.breed); setAnimalSex(a.sex); setAnimalDob(a.dob); setAnimalTag(a.tag); setAnimalLocation(a.location); setAnimalMarkings(a.markings); setTempPhotos(a.photos ? structuredClone(a.photos) : []); setAnimalModalOpen(true); };
 
   /** Compute ambiguous inventory statuses for all animals. */
   const ambiguousInventory: string[] = data.animals

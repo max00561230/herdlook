@@ -36,7 +36,7 @@ test("same-day Weaned lookup accepts custom category IDs and excludes Note dupli
 test("supports from-only, to-only, custom stable categories, and group animal IDs", () => {
   const records: Record[] = [
     { id: "g1", animalId: "300", animalIds: ["300", "301"], categoryId: "hoof-trim", categoryName: "Old Hoof Trim", type: "Old Hoof Trim", date: "2026-10-05", followUp: "", details: "", createdAt: "" } as Record,
-    { id: "g2", animalId: "302", categoryId: "hoof-trim", type: "Hoof Trim", eventDate: "2026-10-20", followUp: "", details: "", createdAt: "" } as Record,
+    { id: "g2", animalId: "302", categoryId: "hoof-trim", type: "Hoof Trim", eventDate: "2026-10-20", date: "", followUp: "", details: "", createdAt: "" } as Record,
   ];
   assert.equal(lookupRecords(animals, records, "hoof-trim", "2026-10-10", "").length, 1);
   assert.equal(lookupRecords(animals, records, "hoof-trim", "", "2026-10-10").length, 2);
