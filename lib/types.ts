@@ -20,6 +20,12 @@ export interface Animal {
   photos: AnimalPhoto[];
   createdAt: string;
   updatedAt: string;
+  /** Inventory status — true when the animal is in the active herd. Defaults to true for backward compatibility. */
+  inHerd?: boolean;
+  /** Date the animal was added to the active herd (ISO date string). */
+  herdEntryDate?: string;
+  /** Date the animal was removed from the active herd (ISO date string). */
+  herdExitDate?: string;
 }
 
 export interface Record {
@@ -32,6 +38,12 @@ export interface Record {
   followUp: string;
   details: string;
   createdAt: string;
+  /** Structured reason for inventory events (Added to Herd, Removed from Herd). */
+  reason?: string;
+  /** Custom write-in reason when the selected reason is "Other". */
+  customReason?: string;
+  /** Additional notes for inventory events. */
+  inventoryNotes?: string;
 }
 
 export interface RecordCategory {

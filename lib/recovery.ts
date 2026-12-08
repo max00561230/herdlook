@@ -123,6 +123,18 @@ export function normalizeAppData(value: unknown): AppData | null {
   };
 }
 
+// Preserve inventory status fields on animals during normalization.
+// This runs after the base normalizeAppData to ensure inHerd, herdEntryDate,
+// and herdExitDate survive backup/restore cycles.
+export function normalizeAnimalInventory(animals: AppData["animals"]): AppData["animals"] {
+  return animals.map(a => ({
+    ...a,
+    inHerd: typeof a.inHerd === "boolean" ? a.inHerd : true,
+    herdEntryDate: a.herdEntryDate,
+    herdExitDate: a.herdExitDate,
+  }));
+}
+
 function parseMaybeJson(value: unknown): unknown {
   if (typeof value !== "string") return value;
   try { return JSON.parse(value); } catch { return null; }
@@ -301,6 +313,16 @@ export function mergeMissingData(current: AppData, incoming: AppData): AppData {
       animalIdMap.set(source.id, source.id); return;
     }
     animalIdMap.set(source.id, existing.id);
+    // Preserve inventory status: if the current animal has been explicitly
+    // removed (inHerd: false), an incoming older backup must NOT reactivate it.
+    // Only update inHerd if the current animal doesn't have an explicit status.
+    const inHerd = typeof existing.inHerd === "boolean"
+      ? existing.inHerd
+      : typeof source.inHerd === "boolean"
+        ? source.inHerd
+        : true;
+    const herdEntryDate = existing.herdEntryDate || source.herdEntryDate;
+    const herdExitDate = existing.herdExitDate || source.herdExitDate;
     const photos = [...(existing.photos || [])];
     const photoIndexes = new Map(photos.map((photo, index) => [photo.id, index]));
     let photosChanged = false;
@@ -328,7 +350,7 @@ export function mergeMissingData(current: AppData, incoming: AppData): AppData {
     });
     if (photosChanged) {
       const index = animals.findIndex(animal => animal.id === existing.id);
-      animals[index] = { ...existing, photos };
+      animals[index] = { ...existing, photos, inHerd, herdEntryDate, herdExitDate };
       byId.set(existing.id, animals[index]);
     }
   });

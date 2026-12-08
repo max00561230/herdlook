@@ -86,3 +86,34 @@ test("custom record category IDs remain the lookup link after a rename", () => {
   const records = [{ id: "r1", animalId: "303", type: "Fall Vaccination", categoryId: "custom-record-vaccine", date: "2026-11-21", followUp: "", details: "", createdAt: "" } as Record];
   assert.equal(lookupRecords(animals, records, "custom-record-vaccine", "2026-11-21", "2026-11-21").length, 1);
 });
+
+test("historical Added to Herd records resolve to the built-in category", () => {
+  const categories = recordCategories(
+    [{ id: "1", animalId: "300", type: "Added to Herd", date: "2026-08-28", followUp: "", details: "Reason: Birth", createdAt: "" } as Record],
+    [],
+  );
+  assert.ok(categories.some(category => category.id === "added-to-herd" && category.name === "Added to Herd"));
+});
+
+test("historical Removed from Herd records resolve to the built-in category", () => {
+  const categories = recordCategories(
+    [{ id: "1", animalId: "300", type: "Removed from Herd", date: "2026-11-24", followUp: "", details: "Duplicate entry", createdAt: "" } as Record],
+    [],
+  );
+  assert.ok(categories.some(category => category.id === "removed-from-herd" && category.name === "Removed from Herd"));
+});
+
+test("inventory record lookup finds Added to Herd records by category", () => {
+  const testAnimals = [{ id: "400", code: "400", name: "Test", species: "Cattle", breed: "", sex: "", dob: "", tag: "", location: "", markings: "", photos: [], createdAt: "", updatedAt: "" } as Animal];
+  const testRecords = [{ id: "inv1", animalId: "400", type: "Added to Herd", categoryId: "added-to-herd", date: "2026-09-01", followUp: "", details: "Reason: Birth", createdAt: "" } as Record];
+  const matches = lookupRecords(testAnimals, testRecords, "added-to-herd", "2026-09-01", "2026-09-01");
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].records.length, 1);
+});
+
+test("inventory record lookup finds Removed from Herd records by category", () => {
+  const testAnimals = [{ id: "401", code: "401", name: "Test2", species: "Cattle", breed: "", sex: "", dob: "", tag: "", location: "", markings: "", photos: [], createdAt: "", updatedAt: "" } as Animal];
+  const testRecords = [{ id: "inv2", animalId: "401", type: "Removed from Herd", categoryId: "removed-from-herd", date: "2026-10-01", followUp: "", details: "Reason: Sale", createdAt: "" } as Record];
+  const matches = lookupRecords(testAnimals, testRecords, "removed-from-herd", "2026-10-01", "2026-10-01");
+  assert.equal(matches.length, 1);
+});

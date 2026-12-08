@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useApp } from './AppContext';
 import { normalizeRecordEventDate, recordCategoryName } from '@/lib/recordLookup';
 
@@ -32,7 +33,24 @@ export default function HerdView() {
     recordLookupCategories,
     recordLookupError,
     clearRecordLookup,
+    data,
+    inventoryFilter,
+    setInventoryFilter,
+    removeFromHerd,
+    returnToHerd,
+    removeReason, setRemoveReason,
+    removeCustomReason, setRemoveCustomReason,
+    removeDate, setRemoveDate,
+    removeNotes, setRemoveNotes,
+    returnDate, setReturnDate,
+    returnReason, setReturnReason,
+    returnCustomReason, setReturnCustomReason,
+    returnNotes, setReturnNotes,
+    ambiguousInventory,
   } = useApp();
+
+  const [removeModalAnimal, setRemoveModalAnimal] = useState<string | null>(null);
+  const [returnModalAnimal, setReturnModalAnimal] = useState<string | null>(null);
 
   return (
     <>
@@ -118,6 +136,11 @@ export default function HerdView() {
           <option>Sheep</option>
           <option>Other</option>
         </select>
+        <select value={inventoryFilter} onChange={(e) => setInventoryFilter(e.target.value as "active" | "removed" | "all")}>
+          <option value="active">Active Animals</option>
+          <option value="removed">Removed Animals</option>
+          <option value="all">All Animals</option>
+        </select>
         <button
           className="btn primary"
           onClick={() => {
@@ -128,8 +151,17 @@ export default function HerdView() {
           + Add Animal
         </button>
       </div>
+
+      {ambiguousInventory.length > 0 && (
+        <div className="notice" role="alert">
+          <strong>⚠️ Inventory Review Needed:</strong> {ambiguousInventory.length} animal{ambiguousInventory.length !== 1 ? 's' : ''} have ambiguous inventory status based on historical records. Please review these animals and set their inventory status manually.
+        </div>
+      )}
+
       <div className="animal-list">
-        {filteredAnimals.map((a) => (
+        {filteredAnimals.map((a) => {
+          const inHerd = a.inHerd !== false;
+          return (
           <article key={a.id} className="card animal-card">
             <div className="animal-photo">
               {primaryPhoto(a) ? <img src={primaryPhoto(a)} alt="" /> : 'No photo'}
@@ -138,6 +170,11 @@ export default function HerdView() {
               <div className="row">
                 <div>
                   <strong>{escapeHtml(animalLabel(a))}</strong>
+                  {inHerd ? (
+                    <span className="pill" style={{ marginLeft: 8, background: 'var(--primary)', color: '#fff' }}>Active</span>
+                  ) : (
+                    <span className="pill" style={{ marginLeft: 8, background: 'var(--danger)', color: '#fff' }}>Removed</span>
+                  )}
                   <div className="muted">{escapeHtml(a.breed || 'Breed not set')}</div>
                 </div>
                 <span className="pill">{escapeHtml(a.species)}</span>
@@ -162,12 +199,122 @@ export default function HerdView() {
                 <button className="btn primary" onClick={() => openRecordModal(a.id)}>
                   Add Record
                 </button>
+                {inHerd && (
+                  <button className="btn danger" onClick={() => setRemoveModalAnimal(a.id)}>
+                    Remove from Herd
+                  </button>
+                )}
+                {!inHerd && (
+                  <button className="btn primary" onClick={() => setReturnModalAnimal(a.id)}>
+                    Return to Herd
+                  </button>
+                )}
               </div>
             </div>
           </article>
-        ))}
+          );
+        })}
         {filteredAnimals.length === 0 && <div className="empty">No matching animals.</div>}
       </div>
+
+      {/* Remove from Herd modal */}
+      {removeModalAnimal && (
+        <div className="modal open" onClick={e => { if (e.target === e.currentTarget) setRemoveModalAnimal(null); }}>
+          <div className="modal-card">
+            <div className="modal-head">
+              <div>
+                <h3>Remove from Herd</h3>
+                <p>{escapeHtml(animalLabel(data.animals.find(a => a.id === removeModalAnimal) || data.animals[0]))}</p>
+              </div>
+              <button className="btn" onClick={() => setRemoveModalAnimal(null)}>Close</button>
+            </div>
+            <div className="field">
+              <label>Reason for Removing Animal *</label>
+              <select value={removeReason} onChange={e => setRemoveReason(e.target.value)}>
+                <option value="">Select a reason</option>
+                <option value="Sale">Sale</option>
+                <option value="Death">Death</option>
+                <option value="Transfer Out">Transfer Out</option>
+                <option value="Move">Move</option>
+                <option value="Removed from Herd">Removed from Herd</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            {removeReason === "Other" && (
+              <div className="field">
+                <label>Custom Reason *</label>
+                <input value={removeCustomReason} onChange={e => setRemoveCustomReason(e.target.value)} placeholder="Enter the specific reason" />
+              </div>
+            )}
+            <div className="field">
+              <label>Date Removed from Herd</label>
+              <input type="date" value={removeDate} onChange={e => setRemoveDate(e.target.value)} />
+            </div>
+            <div className="field">
+              <label>Notes / Additional Information</label>
+              <textarea value={removeNotes} onChange={e => setRemoveNotes(e.target.value)} placeholder="Optional notes about this removal" rows={2} />
+            </div>
+            <p className="muted" style={{ fontSize: 13 }}>
+              The animal profile, photographs, records, and history are preserved. Only the active inventory status changes.
+            </p>
+            <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+              <button className="btn danger" onClick={() => { removeFromHerd(removeModalAnimal); setRemoveModalAnimal(null); }}>
+                Confirm Removal
+              </button>
+              <button className="btn" onClick={() => setRemoveModalAnimal(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Return to Herd modal */}
+      {returnModalAnimal && (
+        <div className="modal open" onClick={e => { if (e.target === e.currentTarget) setReturnModalAnimal(null); }}>
+          <div className="modal-card">
+            <div className="modal-head">
+              <div>
+                <h3>Return to Herd</h3>
+                <p>{escapeHtml(animalLabel(data.animals.find(a => a.id === returnModalAnimal) || data.animals[0]))}</p>
+              </div>
+              <button className="btn" onClick={() => setReturnModalAnimal(null)}>Close</button>
+            </div>
+            <div className="field">
+              <label>Reason for Returning *</label>
+              <select value={returnReason} onChange={e => setReturnReason(e.target.value)}>
+                <option value="Transfer In">Transfer In</option>
+                <option value="Birth">Birth</option>
+                <option value="Rental">Rental</option>
+                <option value="Purchase">Purchase</option>
+                <option value="Sale">Sale</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            {returnReason === "Other" && (
+              <div className="field">
+                <label>Custom Reason *</label>
+                <input value={returnCustomReason} onChange={e => setReturnCustomReason(e.target.value)} placeholder="Enter the specific reason" />
+              </div>
+            )}
+            <div className="field">
+              <label>Return Date</label>
+              <input type="date" value={returnDate} onChange={e => setReturnDate(e.target.value)} />
+            </div>
+            <div className="field">
+              <label>Notes / Additional Information</label>
+              <textarea value={returnNotes} onChange={e => setReturnNotes(e.target.value)} placeholder="Optional notes about this return" rows={2} />
+            </div>
+            <p className="muted" style={{ fontSize: 13 }}>
+              The animal&apos;s existing profile, photographs, and complete history are preserved. A new &quot;Added to Herd&quot; record will be created.
+            </p>
+            <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+              <button className="btn primary" onClick={() => { returnToHerd(returnModalAnimal); setReturnModalAnimal(null); }}>
+                Confirm Return
+              </button>
+              <button className="btn" onClick={() => setReturnModalAnimal(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
         </>
       )}
     </>
