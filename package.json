@@ -7,8 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test lib/recordLookup.test.ts lib/recovery.test.ts",
-    "test:record": "tsx --test lib/recordLookup.test.ts lib/recovery.test.ts",
+    "test": "tsx --test lib/recordLookup.test.ts lib/recovery.test.ts lib/inventory-status.test.ts",
+    "test:record": "tsx --test lib/recordLookup.test.ts lib/recovery.test.ts lib/inventory-status.test.ts",
     "test:jrt": "npm run lint && npm run test:record",
     "test:dist": "npm run build"
   },
